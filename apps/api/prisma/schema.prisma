@@ -1,0 +1,28 @@
+// ==============================================================================
+// CAMPUSCONNECT — PRISMA SCHEMA DEFINITION
+// ==============================================================================
+// Reference: CAMPUSCONNECT_MASTER_SPEC.md (v1.1.0-PROD)
+// Full 30-Model Authoritative Schema will be applied in Prompt 4 of the roadmap.
+// ==============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Baseline system settings model for platform-wide configurations.
+/// Business models (User, Task, Ledger, etc.) will be migrated in Prompt 4.
+model SystemSetting {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  value     String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("system_settings")
+}
+

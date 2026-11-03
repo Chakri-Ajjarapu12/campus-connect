@@ -1,0 +1,15 @@
+export enum ApplicationStatus {
+  PENDING = 'PENDING',
+  SHORTLISTED = 'SHORTLISTED',
+  ACCEPTED = 'ACCEPTED',
+  REJECTED = 'REJECTED',
+  WITHDRAWN = 'WITHDRAWN',
+}
+
+export enum AssignmentStatus {
+  ACTIVE = 'ACTIVE',
+  SUBMITTED = 'SUBMITTED',
+  REVISING = 'REVISING',
+  COMPLETED = 'COMPLETED',
+  TERMINATED = 'TERMINATED',
+}

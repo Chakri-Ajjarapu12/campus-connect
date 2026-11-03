@@ -1,0 +1,10 @@
+export const SYSTEM_CONFIG = {
+  APP_NAME: 'CampusConnect',
+  API_VERSION: 'v1',
+  DEFAULT_MAX_REVISION_CYCLES: 3,
+  DEFAULT_REVIEW_WINDOW_HOURS: 72,
+  DEFAULT_REMINDER_INTERVAL_HOURS: 48,
+  MAX_FILE_SIZE_BYTES: 25 * 1024 * 1024, // 25 MB
+  ALLOWED_ATTACHMENT_EXTENSIONS: ['.pdf', '.png', '.jpg', '.jpeg', '.zip', '.docx'] as const,
+  DEFAULT_PLATFORM_FEE_PERCENTAGE: 10.0,
+} as const;
