@@ -29,6 +29,12 @@ export class NotFoundError extends AppError {
   }
 }
 
+export class BadRequestError extends AppError {
+  constructor(message: string = 'Bad request', code: string = 'BAD_REQUEST') {
+    super(400, message, code);
+  }
+}
+
 export class ValidationError extends AppError {
   constructor(
     message: string = 'Validation failed',

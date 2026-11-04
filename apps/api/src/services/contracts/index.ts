@@ -10,3 +10,4 @@ export * from './IReviewService';
 export * from './IWalletService';
 export * from './IPayoutService';
 export * from './IDisputeService';
+export * from './IMarketplaceService';

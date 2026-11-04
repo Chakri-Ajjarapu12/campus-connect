@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { GraduationCap, Star, ShieldCheck, ArrowLeft, ExternalLink } from 'lucide-react';
+import React from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { GraduationCap, Star, ShieldCheck, ArrowLeft, ExternalLink, Mail } from 'lucide-react';
 import {
   PageHeader,
   Button,
@@ -13,7 +13,8 @@ import {
 } from '../components/ui';
 
 export const ApplicantProfilePage: React.FC = () => {
-  const [status, setStatus] = useState<'PENDING' | 'SHORTLISTED' | 'ACCEPTED'>('PENDING');
+  const { id: _id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
 
   const applicant = {
     name: 'Maya Patel',
@@ -25,14 +26,12 @@ export const ApplicantProfilePage: React.FC = () => {
     reviewCount: 14,
     completedTasks: 11,
     onTimeRate: '100%',
-    proposedRate: 150.0,
-    deliveryDays: 4,
     pitch:
-      'I have 2 years of experience with Python data pipelines, automated scraping, and Pandas data normalization. I recently built a research crawler for the Bio-X laboratory that collected over 50,000 journal abstracts. I can deliver thoroughly commented code with a clean README and unit tests within 4 days.',
+      'I have 2 years of experience with Python data pipelines, automated scraping, and Pandas data normalization. I recently built a research crawler for the Bio-X laboratory that collected over 50,000 journal abstracts. I can deliver thoroughly commented code with a clean README and unit tests.',
     skills: ['Python', 'Data Scraping', 'BeautifulSoup', 'Pandas', 'PostgreSQL', 'Git'],
     links: [
       { label: 'GitHub Profile', url: 'https://github.com' },
-      { label: 'Sample Crawler Repo', url: 'https://github.com' },
+      { label: 'Sample Research Repo', url: 'https://github.com' },
     ],
   };
 
@@ -46,12 +45,15 @@ export const ApplicantProfilePage: React.FC = () => {
           { label: 'My Tasks', to: '/provider/tasks' },
           { label: applicant.name, current: true },
         ]}
-        actions={
-          <Link to="/provider/tasks">
-            <Button variant="ghost" size="sm" leftIcon={<ArrowLeft className="h-4 w-4" />}>
-              Back to Tasks
-            </Button>
-          </Link>
+        action={
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => navigate(-1)}
+            leftIcon={<ArrowLeft className="h-4 w-4" />}
+          >
+            Back
+          </Button>
         }
       />
 
@@ -63,7 +65,10 @@ export const ApplicantProfilePage: React.FC = () => {
               <Avatar name={applicant.name} size="xl" status="online" className="mx-auto" />
               <div>
                 <h3 className="text-lg font-bold text-brand-navy">{applicant.name}</h3>
-                <p className="text-xs text-slate-500 font-medium">{applicant.email}</p>
+                <p className="text-xs text-slate-500 font-medium flex items-center justify-center gap-1 mt-0.5">
+                  <Mail className="w-3 h-3 text-slate-400" />
+                  {applicant.email}
+                </p>
               </div>
 
               {applicant.verifiedStudent && (
@@ -98,59 +103,13 @@ export const ApplicantProfilePage: React.FC = () => {
               </div>
             </CardContent>
           </Card>
-
-          {/* Hiring Decision Box */}
-          <Card className="border-brand-sky">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-bold text-brand-navy">Provider Decision</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-500">Proposed Fee:</span>
-                <span className="font-bold text-brand-navy">
-                  ${applicant.proposedRate.toFixed(2)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-500">Estimated Delivery:</span>
-                <span className="font-bold text-brand-navy">
-                  {applicant.deliveryDays} business days
-                </span>
-              </div>
-
-              {status === 'ACCEPTED' ? (
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs text-center font-bold">
-                  Proposal Accepted! Escrow reserved.
-                </div>
-              ) : (
-                <div className="space-y-2 pt-2">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    fullWidth
-                    onClick={() => setStatus('ACCEPTED')}
-                  >
-                    Accept & Lock Escrow ($150)
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    fullWidth
-                    onClick={() => setStatus('SHORTLISTED')}
-                  >
-                    {status === 'SHORTLISTED' ? 'Applicant Shortlisted' : 'Shortlist Candidate'}
-                  </Button>
-                </div>
-              )}
-            </CardContent>
-          </Card>
         </div>
 
         {/* Right Content */}
         <div className="lg:col-span-2 space-y-6">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base font-bold">Application Pitch & Approach</CardTitle>
+              <CardTitle className="text-base font-bold">Candidate Bio & Background</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <p className="text-sm text-slate-700 leading-relaxed bg-slate-50 p-4 rounded-xl border border-surface-border">
@@ -159,7 +118,7 @@ export const ApplicantProfilePage: React.FC = () => {
 
               <div>
                 <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
-                  Highlighted Skills
+                  Verified Skills
                 </h4>
                 <div className="flex flex-wrap gap-2">
                   {applicant.skills.map((skill) => (
@@ -172,16 +131,16 @@ export const ApplicantProfilePage: React.FC = () => {
 
               <div className="pt-2">
                 <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
-                  Supporting Links
+                  Portfolio & Profiles
                 </h4>
-                <div className="space-y-1">
+                <div className="flex flex-wrap gap-3">
                   {applicant.links.map((link) => (
                     <a
                       key={link.label}
                       href={link.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center space-x-1.5 text-xs text-brand-blue hover:underline mr-4"
+                      className="inline-flex items-center space-x-1.5 text-xs text-brand-blue hover:underline"
                     >
                       <span>{link.label}</span>
                       <ExternalLink className="h-3 w-3" />
