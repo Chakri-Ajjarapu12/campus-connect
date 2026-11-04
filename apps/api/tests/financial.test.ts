@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
+import crypto from 'crypto';
 import { createApp } from '../src/app';
 import {
   defaultAuthRepository,
@@ -14,6 +15,12 @@ import {
   Money,
 } from '@campusconnect/shared';
 import { signAccessToken } from '../src/utils/crypto';
+import {
+  resolvePaymentProvider,
+  DisabledPaymentProvider,
+  MockPaymentProvider,
+} from '../src/services/payment';
+import { ServiceUnavailableError } from '../src/errors/AppError';
 
 describe('Financial Architecture & Payment Preparation Suite (Prompt 10)', () => {
   const app = createApp();
@@ -22,6 +29,40 @@ describe('Financial Architecture & Payment Preparation Suite (Prompt 10)', () =>
   let adminToken: string;
   let providerId: string;
   let seekerId: string;
+
+  async function createTestTaskWithAssignment(params: {
+    providerId: string;
+    seekerId: string;
+    budget: number;
+    title?: string;
+  }) {
+    const task = await defaultMarketplaceRepository.createTask({
+      providerId: params.providerId,
+      categoryId: 'cat-tutoring-01',
+      title: params.title || 'Calculus Tutoring Session',
+      slug: `test-task-${crypto.randomUUID()}`,
+      description: 'Provide 2 hours of calculus exam preparation assistance.',
+      budget: params.budget,
+      deadline: new Date(Date.now() + 86400000 * 7).toISOString(),
+    });
+
+    const appEntity = await defaultMarketplaceRepository.createApplication({
+      taskId: task.id,
+      seekerId: params.seekerId,
+      coverNote: 'Experienced math tutor available.',
+      proposedRate: params.budget,
+    });
+
+    const assignment = await defaultMarketplaceRepository.acceptApplicationAndAssign(
+      appEntity.id,
+      task.id,
+      params.seekerId,
+      params.budget,
+      new Date(Date.now() + 86400000 * 7),
+    );
+
+    return { task, assignment };
+  }
 
   beforeEach(async () => {
     defaultAuthRepository.clearMemory?.();
@@ -84,12 +125,18 @@ describe('Financial Architecture & Payment Preparation Suite (Prompt 10)', () =>
     });
 
     it('enforces balanced debits and credits on escrow reservation and release', async () => {
+      const { task } = await createTestTaskWithAssignment({
+        providerId,
+        seekerId,
+        budget: 150.0,
+      });
+
       // 1. Reserve $150 escrow
       const reserveRes = await request(app)
         .post('/api/v1/finance/escrow/reserve')
         .set('Authorization', `Bearer ${providerToken}`)
         .send({
-          taskId: 'task-test-101',
+          taskId: task.id,
           amount: 150.0,
         });
 
@@ -104,7 +151,7 @@ describe('Financial Architecture & Payment Preparation Suite (Prompt 10)', () =>
         .post('/api/v1/finance/escrow/release')
         .set('Authorization', `Bearer ${providerToken}`)
         .send({
-          taskId: 'task-test-101',
+          taskId: task.id,
           seekerId,
           grossAmount: 150.0,
         });
@@ -138,16 +185,22 @@ describe('Financial Architecture & Payment Preparation Suite (Prompt 10)', () =>
 
   describe('2. Wallet Balances & Payout Workflow', () => {
     beforeEach(async () => {
+      const { task } = await createTestTaskWithAssignment({
+        providerId,
+        seekerId,
+        budget: 100.0,
+      });
+
       // Seed seeker with $100 earnings via released escrow
       await request(app)
         .post('/api/v1/finance/escrow/reserve')
         .set('Authorization', `Bearer ${providerToken}`)
-        .send({ taskId: 'seed-task-202', amount: 100.0 });
+        .send({ taskId: task.id, amount: 100.0 });
 
       await request(app)
         .post('/api/v1/finance/escrow/release')
         .set('Authorization', `Bearer ${providerToken}`)
-        .send({ taskId: 'seed-task-202', seekerId, grossAmount: 100.0 });
+        .send({ taskId: task.id, seekerId, grossAmount: 100.0 });
       // Seeker now has $90.00 available balance
     });
 
@@ -265,10 +318,16 @@ describe('Financial Architecture & Payment Preparation Suite (Prompt 10)', () =>
     });
 
     it('processes valid webhook idempotently and records audit entry', async () => {
+      const { task } = await createTestTaskWithAssignment({
+        providerId,
+        seekerId,
+        budget: 80.0,
+      });
+
       const eventPayload = {
         id: 'evt_test_webhook_001',
         type: 'payment_intent.succeeded',
-        taskId: 'webhook-task-777',
+        taskId: task.id,
         amount: 80.0,
         providerId,
       };
@@ -295,10 +354,16 @@ describe('Financial Architecture & Payment Preparation Suite (Prompt 10)', () =>
 
   describe('4. Provider Escrow Overview & Security Boundaries', () => {
     it('fetches provider escrow holding statistics', async () => {
+      const { task } = await createTestTaskWithAssignment({
+        providerId,
+        seekerId,
+        budget: 200.0,
+      });
+
       await request(app)
         .post('/api/v1/finance/escrow/reserve')
         .set('Authorization', `Bearer ${providerToken}`)
-        .send({ taskId: 'prov-task-1', amount: 200.0 });
+        .send({ taskId: task.id, amount: 200.0 });
 
       const res = await request(app)
         .get('/api/v1/finance/provider/escrow')
@@ -318,6 +383,305 @@ describe('Financial Architecture & Payment Preparation Suite (Prompt 10)', () =>
 
       expect(res.status).toBe(403);
       expect(res.body.error.code).toBe('FORBIDDEN');
+    });
+  });
+
+  describe('5. Financial Security Hardening Suite (Prompt 10 Corrections)', () => {
+    let secondSeekerToken: string;
+    let secondSeekerId: string;
+
+    beforeEach(async () => {
+      const reg = await request(app).post('/api/v1/auth/register').send({
+        firstName: 'Sam',
+        lastName: 'Chen',
+        email: 'sam.chen@stanford.edu',
+        password: 'OtherSeekerPass123!',
+        confirmPassword: 'OtherSeekerPass123!',
+        universityName: 'Stanford University',
+        role: UserRole.WORK_SEEKER,
+        termsAccepted: true,
+      });
+      secondSeekerToken = reg.body.data.accessToken;
+      secondSeekerId = reg.body.data.user.id;
+    });
+
+    it('prevents unauthorized users from reserving, releasing or refunding escrow', async () => {
+      const { task } = await createTestTaskWithAssignment({
+        providerId,
+        seekerId,
+        budget: 250.0,
+      });
+
+      // 1. Seeker attempts to reserve escrow on provider's task
+      const unauthorizedReserve = await request(app)
+        .post('/api/v1/finance/escrow/reserve')
+        .set('Authorization', `Bearer ${seekerToken}`)
+        .send({ taskId: task.id, amount: 250.0 });
+
+      expect(unauthorizedReserve.status).toBe(403);
+      expect(unauthorizedReserve.body.error.code).toBe('FORBIDDEN');
+
+      // 2. Provider reserves escrow legitimately
+      await request(app)
+        .post('/api/v1/finance/escrow/reserve')
+        .set('Authorization', `Bearer ${providerToken}`)
+        .send({ taskId: task.id, amount: 250.0 });
+
+      // 3. Seeker attempts to release escrow
+      const unauthorizedRelease = await request(app)
+        .post('/api/v1/finance/escrow/release')
+        .set('Authorization', `Bearer ${seekerToken}`)
+        .send({ taskId: task.id, grossAmount: 250.0 });
+
+      expect(unauthorizedRelease.status).toBe(403);
+      expect(unauthorizedRelease.body.error.code).toBe('FORBIDDEN');
+
+      // 4. Seeker attempts to refund escrow
+      const unauthorizedRefund = await request(app)
+        .post('/api/v1/finance/escrow/refund')
+        .set('Authorization', `Bearer ${seekerToken}`)
+        .send({ taskId: task.id, reason: 'Unauthorized cancellation attempt' });
+
+      expect(unauthorizedRefund.status).toBe(403);
+      expect(unauthorizedRefund.body.error.code).toBe('FORBIDDEN');
+    });
+
+    it('strictly derives seeker from verified assignment ignoring spoofed seekerId in request body', async () => {
+      const { task } = await createTestTaskWithAssignment({
+        providerId,
+        seekerId, // verified worker
+        budget: 100.0,
+      });
+
+      await request(app)
+        .post('/api/v1/finance/escrow/reserve')
+        .set('Authorization', `Bearer ${providerToken}`)
+        .send({ taskId: task.id, amount: 100.0 });
+
+      // Provider maliciously or accidentally submits secondSeekerId in release body
+      const releaseRes = await request(app)
+        .post('/api/v1/finance/escrow/release')
+        .set('Authorization', `Bearer ${providerToken}`)
+        .send({
+          taskId: task.id,
+          seekerId: secondSeekerId, // Attacker or spoofed ID
+          grossAmount: 100.0,
+        });
+
+      expect(releaseRes.status).toBe(200);
+
+      // Verified seeker receives the $90.00
+      const verifiedSeekerEarnings = await request(app)
+        .get('/api/v1/finance/seeker/earnings')
+        .set('Authorization', `Bearer ${seekerToken}`);
+      expect(verifiedSeekerEarnings.body.data.availableToWithdraw).toBe(90.0);
+
+      // Spoofed second seeker received $0
+      const spoofedSeekerEarnings = await request(app)
+        .get('/api/v1/finance/seeker/earnings')
+        .set('Authorization', `Bearer ${secondSeekerToken}`);
+      expect(spoofedSeekerEarnings.body.data.availableToWithdraw).toBe(0.0);
+    });
+
+    it('allows authorized provider to refund escrow and updates status to REFUNDED', async () => {
+      const { task } = await createTestTaskWithAssignment({
+        providerId,
+        seekerId,
+        budget: 120.0,
+      });
+
+      await request(app)
+        .post('/api/v1/finance/escrow/reserve')
+        .set('Authorization', `Bearer ${providerToken}`)
+        .send({ taskId: task.id, amount: 120.0 });
+
+      // Provider issues refund
+      const refundRes = await request(app)
+        .post('/api/v1/finance/escrow/refund')
+        .set('Authorization', `Bearer ${providerToken}`)
+        .send({
+          taskId: task.id,
+          reason: 'Work seeker was unable to complete the deliverables',
+        });
+
+      expect(refundRes.status).toBe(200);
+      expect(refundRes.body.data.escrow.status).toBe(EscrowStatus.REFUNDED);
+      expect(refundRes.body.data.refundedAmount).toBe(120.0);
+
+      // Subsequent release attempt fails
+      const releaseAfterRefund = await request(app)
+        .post('/api/v1/finance/escrow/release')
+        .set('Authorization', `Bearer ${providerToken}`)
+        .send({ taskId: task.id });
+
+      expect(releaseAfterRefund.status).toBe(400);
+      expect(releaseAfterRefund.body.error.code).toBe('INVALID_ESCROW_STATUS');
+    });
+
+    it('rejects webhooks targeting unsupported provider in path', async () => {
+      const res = await request(app)
+        .post('/api/v1/finance/webhooks/unsupported_gateway')
+        .set('x-signature', 'valid-mock-signature')
+        .send({ type: 'payment_intent.succeeded', id: 'evt_mismatch' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('PROVIDER_MISMATCH');
+    });
+
+    it('prevents cross-user idempotency key collision on payout requests', async () => {
+      // Seed first seeker with earnings
+      const { task: task1 } = await createTestTaskWithAssignment({
+        providerId,
+        seekerId,
+        budget: 100.0,
+      });
+      await request(app)
+        .post('/api/v1/finance/escrow/reserve')
+        .set('Authorization', `Bearer ${providerToken}`)
+        .send({ taskId: task1.id, amount: 100.0 });
+      await request(app)
+        .post('/api/v1/finance/escrow/release')
+        .set('Authorization', `Bearer ${providerToken}`)
+        .send({ taskId: task1.id });
+
+      // Seed second seeker with earnings
+      const { task: task2 } = await createTestTaskWithAssignment({
+        providerId,
+        seekerId: secondSeekerId,
+        budget: 100.0,
+      });
+      await request(app)
+        .post('/api/v1/finance/escrow/reserve')
+        .set('Authorization', `Bearer ${providerToken}`)
+        .send({ taskId: task2.id, amount: 100.0 });
+      await request(app)
+        .post('/api/v1/finance/escrow/release')
+        .set('Authorization', `Bearer ${providerToken}`)
+        .send({ taskId: task2.id });
+
+      const sharedKey = 'cross-user-idempotency-probe-123';
+
+      // 1. First seeker requests payout
+      const firstPayout = await request(app)
+        .post('/api/v1/finance/payouts')
+        .set('Authorization', `Bearer ${seekerToken}`)
+        .send({
+          amount: 30.0,
+          payoutMethod: 'DIRECT_DEPOSIT',
+          destinationDetails: { method: 'DIRECT_DEPOSIT', accountLast4: '1111' },
+          idempotencyKey: sharedKey,
+        });
+      expect(firstPayout.status).toBe(201);
+
+      // 2. Second seeker attempts to reuse the same idempotency key
+      const secondPayout = await request(app)
+        .post('/api/v1/finance/payouts')
+        .set('Authorization', `Bearer ${secondSeekerToken}`)
+        .send({
+          amount: 30.0,
+          payoutMethod: 'DIRECT_DEPOSIT',
+          destinationDetails: { method: 'DIRECT_DEPOSIT', accountLast4: '2222' },
+          idempotencyKey: sharedKey,
+        });
+
+      expect(secondPayout.status).toBe(409);
+      expect(secondPayout.body.error.code).toBe('IDEMPOTENCY_CONFLICT');
+    });
+
+    it('strictly rejects unsupported currency codes', async () => {
+      const { task } = await createTestTaskWithAssignment({
+        providerId,
+        seekerId,
+        budget: 100.0,
+      });
+
+      const res = await request(app)
+        .post('/api/v1/finance/escrow/reserve')
+        .set('Authorization', `Bearer ${providerToken}`)
+        .send({
+          taskId: task.id,
+          amount: 100.0,
+          currency: 'EUR',
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('CURRENCY_MISMATCH');
+    });
+
+    it('enforces Money arithmetic currency consistency', () => {
+      const usdMoney = Money.fromNumber(50, 'USD');
+      const eurMoney = Money.fromNumber(50, 'EUR');
+
+      expect(() => usdMoney.add(eurMoney)).toThrow('Currency mismatch');
+      expect(() => usdMoney.subtract(eurMoney)).toThrow('Currency mismatch');
+      expect(() => usdMoney.isGreaterThan(eurMoney)).toThrow('Currency mismatch');
+    });
+
+    it('resolves DisabledPaymentProvider in production environment', async () => {
+      const originalEnv = process.env.NODE_ENV;
+      try {
+        process.env.NODE_ENV = 'production';
+        const provider = resolvePaymentProvider();
+        expect(provider).toBeInstanceOf(DisabledPaymentProvider);
+
+        await expect(
+          provider.createPaymentIntent({
+            amount: 50,
+            currency: 'USD',
+            taskId: 't1',
+            providerId: 'p1',
+          }),
+        ).rejects.toThrow(ServiceUnavailableError);
+
+        await expect(
+          provider.createPayout({
+            userId: 'u1',
+            amount: 50,
+            currency: 'USD',
+            payoutMethod: 'DIRECT_DEPOSIT',
+            destinationDetails: {},
+            idempotencyKey: 'k1',
+          }),
+        ).rejects.toThrow(ServiceUnavailableError);
+      } finally {
+        process.env.NODE_ENV = originalEnv;
+      }
+    });
+
+    it('rejects test signature header in non-test environment', () => {
+      const originalEnv = process.env.NODE_ENV;
+      try {
+        process.env.NODE_ENV = 'production';
+        const mockProvider = new MockPaymentProvider('secret');
+        const isValid = mockProvider.verifyWebhookSignature('payload', 'valid-mock-signature');
+        expect(isValid).toBe(false);
+      } finally {
+        process.env.NODE_ENV = originalEnv;
+      }
+    });
+
+    it('verifies that wallet balances and double-entry ledger reconcile completely', async () => {
+      const { task } = await createTestTaskWithAssignment({
+        providerId,
+        seekerId,
+        budget: 200.0,
+      });
+
+      await request(app)
+        .post('/api/v1/finance/escrow/reserve')
+        .set('Authorization', `Bearer ${providerToken}`)
+        .send({ taskId: task.id, amount: 200.0 });
+
+      await request(app)
+        .post('/api/v1/finance/escrow/release')
+        .set('Authorization', `Bearer ${providerToken}`)
+        .send({ taskId: task.id });
+
+      const recon = await defaultFinancialRepository.verifyLedgerIntegrity();
+      expect(recon.isGloballyBalanced).toBe(true);
+      expect(recon.imbalanceAmount).toBe(0);
+      expect(recon.walletAudit.walletsWithNegativeBalance).toBe(0);
+      expect(recon.walletAudit.discrepancies.length).toBe(0);
     });
   });
 });

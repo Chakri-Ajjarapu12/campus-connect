@@ -36,13 +36,16 @@ export interface IFinancialService {
   }): Promise<EscrowHoldingDTO>;
   releaseEscrowFunds(params: {
     taskId: string;
-    seekerId: string;
+    seekerId?: string;
     grossAmount?: number;
+    callerId?: string;
+    isAdmin?: boolean;
   }): Promise<ReleaseEscrowResult>;
   refundEscrowFunds(params: {
     taskId: string;
     providerId: string;
     reason: string;
+    isAdmin?: boolean;
   }): Promise<RefundEscrowResult>;
   requestPayout(seekerId: string, input: RequestPayoutDTO): Promise<PayoutDTO>;
   listUserPayouts(seekerId: string): Promise<PayoutDTO[]>;

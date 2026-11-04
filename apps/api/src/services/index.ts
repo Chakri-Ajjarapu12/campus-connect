@@ -3,7 +3,5 @@ export * from './implementations/HealthService';
 export * from './implementations/AuthService';
 export * from './implementations/MarketplaceService';
 export * from './implementations/FinancialService';
-export * from './payment/IPaymentProvider';
-export * from './payment/IPayoutProvider';
-export * from './payment/MockPaymentProvider';
+export * from './payment';
 export * from './email/EmailService';

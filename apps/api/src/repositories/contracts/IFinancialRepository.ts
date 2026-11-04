@@ -41,6 +41,48 @@ export interface CreateWebhookEventData {
   isSignatureVerified?: boolean;
 }
 
+export interface AtomicReserveEscrowInput {
+  taskId: string;
+  providerId: string;
+  seekerId?: string | null;
+  grossAmount: number;
+  platformFee: number;
+  netAmount: number;
+  currency: string;
+  idempotencyKey: string;
+  description: string;
+}
+
+export interface AtomicReleaseEscrowInput {
+  holdingId: string;
+  taskId: string;
+  seekerId: string;
+  grossAmount: number;
+  platformFee: number;
+  netAmount: number;
+  currency: string;
+  idempotencyKey: string;
+  description: string;
+}
+
+export interface AtomicRefundEscrowInput {
+  holdingId: string;
+  taskId: string;
+  grossAmount: number;
+  currency: string;
+  idempotencyKey: string;
+  description: string;
+}
+
+export interface AtomicPayoutInput {
+  userId: string;
+  amount: number;
+  currency: string;
+  payoutMethod: string;
+  destinationDetails: PayoutDestinationDetails;
+  idempotencyKey: string;
+}
+
 export interface IFinancialRepository {
   // Wallet
   getOrCreateWallet(userId: string): Promise<WalletDTO>;
@@ -92,6 +134,16 @@ export interface IFinancialRepository {
     status: WebhookProcessingStatus,
     errorMessage?: string,
   ): Promise<PaymentWebhookEventDTO>;
+
+  // Atomic Financial Operations
+  atomicReserveEscrow(input: AtomicReserveEscrowInput): Promise<EscrowHoldingDTO>;
+  atomicReleaseEscrow(
+    input: AtomicReleaseEscrowInput,
+  ): Promise<{ escrow: EscrowHoldingDTO; journal: JournalEntryDTO }>;
+  atomicRefundEscrow(
+    input: AtomicRefundEscrowInput,
+  ): Promise<{ escrow: EscrowHoldingDTO; journal: JournalEntryDTO }>;
+  atomicRequestPayout(input: AtomicPayoutInput): Promise<PayoutDTO>;
 
   // Integrity & Reconciliation
   reconcileWalletBalances(userId: string): Promise<{

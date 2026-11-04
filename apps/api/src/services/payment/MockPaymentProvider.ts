@@ -17,8 +17,7 @@ import {
 import { logger } from '../../utils/logger';
 
 export class MockPaymentProvider implements IPaymentProvider, IPayoutProvider {
-  private readonly defaultSecret =
-    process.env.PAYMENT_WEBHOOK_SECRET || 'campusconnect_mock_webhook_secret_2026';
+  private readonly defaultSecret: string | undefined = process.env.PAYMENT_WEBHOOK_SECRET;
 
   constructor() {
     logger.info(
@@ -74,14 +73,27 @@ export class MockPaymentProvider implements IPaymentProvider, IPayoutProvider {
   }
 
   verifyWebhookSignature(payload: string | Buffer, signature: string, secret?: string): boolean {
-    const webhookSecret = secret || this.defaultSecret;
     if (!signature) {
       return false;
     }
 
-    // Support test signatures
+    const isTest = process.env.NODE_ENV === 'test';
+
+    // Strictly restrict test signatures to automated test environments
     if (signature === 'valid-mock-signature' || signature.startsWith('mock_sig_')) {
-      return true;
+      if (isTest) {
+        return true;
+      }
+      logger.warn('[PAYMENT_WEBHOOK] Rejected test signature header in non-test environment');
+      return false;
+    }
+
+    const webhookSecret = secret || this.defaultSecret;
+    if (!webhookSecret) {
+      logger.warn(
+        '[PAYMENT_WEBHOOK] No webhook secret configured. Rejecting webhook signature verification.',
+      );
+      return false;
     }
 
     try {

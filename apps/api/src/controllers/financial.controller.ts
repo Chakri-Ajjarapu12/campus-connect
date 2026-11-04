@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
-import { ApiResponse } from '@campusconnect/shared';
+import { ApiResponse, UserRole } from '@campusconnect/shared';
 import { IFinancialService } from '../services/contracts/IFinancialService';
 import { defaultFinancialService } from '../services/implementations/FinancialService';
 import { UnauthorizedError, BadRequestError } from '../errors/AppError';
@@ -13,8 +13,13 @@ export const reserveEscrowSchema = z.object({
 
 export const releaseEscrowSchema = z.object({
   taskId: z.string().min(1, 'Task ID is required'),
-  seekerId: z.string().min(1, 'Seeker ID is required'),
+  seekerId: z.string().optional(),
   grossAmount: z.number().positive().optional(),
+});
+
+export const refundEscrowSchema = z.object({
+  taskId: z.string().min(1, 'Task ID is required'),
+  reason: z.string().min(1, 'Refund reason is required'),
 });
 
 export const requestPayoutSchema = z.object({
@@ -124,6 +129,31 @@ export class FinancialController {
         taskId: validated.taskId,
         seekerId: validated.seekerId,
         grossAmount: validated.grossAmount,
+        callerId: req.user.id,
+        isAdmin: req.user.roles?.includes(UserRole.ADMIN),
+      });
+      const response: ApiResponse<typeof result> = {
+        success: true,
+        data: result,
+        error: null,
+      };
+      res.status(200).json(response);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  refundEscrow = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!req.user) {
+        throw new UnauthorizedError('Authentication required');
+      }
+      const validated = refundEscrowSchema.parse(req.body);
+      const result = await this.service.refundEscrowFunds({
+        taskId: validated.taskId,
+        providerId: req.user.id,
+        reason: validated.reason,
+        isAdmin: req.user.roles?.includes(UserRole.ADMIN),
       });
       const response: ApiResponse<typeof result> = {
         success: true,

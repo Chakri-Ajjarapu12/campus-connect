@@ -89,3 +89,12 @@ export class BadGatewayError extends AppError {
     super(502, message, code);
   }
 }
+
+export class ServiceUnavailableError extends AppError {
+  constructor(
+    message: string = 'Service temporarily unavailable',
+    code: string = 'SERVICE_UNAVAILABLE',
+  ) {
+    super(503, message, code);
+  }
+}

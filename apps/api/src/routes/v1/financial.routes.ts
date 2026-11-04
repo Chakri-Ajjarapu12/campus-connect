@@ -17,6 +17,7 @@ router.get('/transactions', requireAuth, defaultFinancialController.getUserTrans
 // Escrow management
 router.post('/escrow/reserve', requireAuth, defaultFinancialController.reserveEscrow);
 router.post('/escrow/release', requireAuth, defaultFinancialController.releaseEscrow);
+router.post('/escrow/refund', requireAuth, defaultFinancialController.refundEscrow);
 
 // Payouts
 router.post('/payouts', requireAuth, defaultFinancialController.requestPayout);

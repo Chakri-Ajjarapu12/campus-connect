@@ -11,6 +11,7 @@ import {
   FinancialReconciliationReportDTO,
   CreateJournalEntryInput,
   AccountType,
+  JournalEventType,
   EscrowStatus,
   PayoutStatus,
   WebhookProcessingStatus,
@@ -22,6 +23,10 @@ import {
   CreateEscrowHoldingData,
   CreatePayoutData,
   CreateWebhookEventData,
+  AtomicReserveEscrowInput,
+  AtomicReleaseEscrowInput,
+  AtomicRefundEscrowInput,
+  AtomicPayoutInput,
 } from '../contracts/IFinancialRepository';
 import { FINANCIAL_CONFIG } from '../../config/financial';
 import { AppError } from '../../errors/AppError';
@@ -201,9 +206,9 @@ export class InMemoryFinancialRepository implements IFinancialRepository {
       );
     }
 
-    const currency = input.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY;
-    let totalDebit = Money.zero();
-    let totalCredit = Money.zero();
+    const currency = (input.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase();
+    let totalDebit = Money.zero(currency);
+    let totalCredit = Money.zero(currency);
 
     // 2. Validate Lines & Accounts
     const validatedLines: Array<{
@@ -213,7 +218,7 @@ export class InMemoryFinancialRepository implements IFinancialRepository {
     }> = [];
 
     for (const line of input.lines) {
-      const money = Money.fromNumber(line.amount);
+      const money = Money.fromNumber(line.amount, currency);
       if (money.isZero() || money.isNegative()) {
         throw new AppError(
           400,
@@ -228,6 +233,14 @@ export class InMemoryFinancialRepository implements IFinancialRepository {
           400,
           `Ledger account "${line.accountCode}" does not exist in chart of accounts`,
           'ACCOUNT_NOT_FOUND',
+        );
+      }
+
+      if (account.currency && account.currency.toUpperCase() !== currency) {
+        throw new AppError(
+          400,
+          `Account currency (${account.currency}) does not match transaction currency (${currency})`,
+          'CURRENCY_MISMATCH',
         );
       }
 
@@ -310,7 +323,7 @@ export class InMemoryFinancialRepository implements IFinancialRepository {
         id: line.id,
         journalEntryId: line.journalEntryId,
         entryNumber: parentJournal ? parentJournal.entryNumber.toString() : '0',
-        eventType: parentJournal ? parentJournal.eventType : ('' as any),
+        eventType: parentJournal ? parentJournal.eventType : ('' as unknown as JournalEventType),
         description: parentJournal ? parentJournal.description : 'Ledger Entry',
         direction: line.direction,
         amount: line.amount,
@@ -501,6 +514,325 @@ export class InMemoryFinancialRepository implements IFinancialRepository {
       }
     }
     throw new AppError(404, 'Webhook event record not found', 'WEBHOOK_NOT_FOUND');
+  }
+
+  // --------------------------------------------------------------------------
+  // Atomic Operations
+  // --------------------------------------------------------------------------
+
+  async atomicReserveEscrow(input: AtomicReserveEscrowInput): Promise<EscrowHoldingDTO> {
+    const walletsSnapshot = new Map(this.wallets);
+    const accountsSnapshot = new Map(this.accounts);
+    const holdingsSnapshot = new Map(this.escrowHoldings);
+    const journalsSnapshot = [...this.journalEntries];
+    const ledgersSnapshot = [...this.ledgerEntries];
+    const counterSnapshot = this.entryCounter;
+
+    try {
+      const existingHolding = await this.findEscrowHoldingByTaskId(input.taskId);
+      if (existingHolding && existingHolding.status === EscrowStatus.RESERVED) {
+        return existingHolding;
+      }
+
+      await this.getOrCreateSystemAccount(
+        FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.code,
+        FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.name,
+        FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.type,
+      );
+      await this.getOrCreateSystemAccount(
+        FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.code,
+        FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.name,
+        FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.type,
+      );
+
+      const holding = await this.createEscrowHolding({
+        taskId: input.taskId,
+        providerId: input.providerId,
+        seekerId: input.seekerId,
+        grossAmount: input.grossAmount,
+        platformFee: input.platformFee,
+        netAmount: input.netAmount,
+        status: EscrowStatus.RESERVED,
+      });
+
+      await this.createJournalEntry({
+        eventType: JournalEventType.BALANCE_RESERVATION,
+        relatedTaskId: input.taskId,
+        idempotencyKey: input.idempotencyKey,
+        description: input.description,
+        currency: input.currency,
+        lines: [
+          {
+            accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.code,
+            direction: LedgerDirection.DEBIT,
+            amount: input.grossAmount,
+          },
+          {
+            accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.code,
+            direction: LedgerDirection.CREDIT,
+            amount: input.grossAmount,
+          },
+        ],
+      });
+
+      return holding;
+    } catch (err) {
+      this.wallets = walletsSnapshot;
+      this.accounts = accountsSnapshot;
+      this.escrowHoldings = holdingsSnapshot;
+      this.journalEntries = journalsSnapshot;
+      this.ledgerEntries = ledgersSnapshot;
+      this.entryCounter = counterSnapshot;
+      throw err;
+    }
+  }
+
+  async atomicReleaseEscrow(
+    input: AtomicReleaseEscrowInput,
+  ): Promise<{ escrow: EscrowHoldingDTO; journal: JournalEntryDTO }> {
+    const walletsSnapshot = new Map(this.wallets);
+    const accountsSnapshot = new Map(this.accounts);
+    const holdingsSnapshot = new Map(this.escrowHoldings);
+    const journalsSnapshot = [...this.journalEntries];
+    const ledgersSnapshot = [...this.ledgerEntries];
+    const counterSnapshot = this.entryCounter;
+
+    try {
+      const holding =
+        this.escrowHoldings.get(input.taskId) ||
+        Array.from(this.escrowHoldings.values()).find((h) => h.id === input.holdingId);
+      if (!holding) {
+        throw new AppError(404, 'Escrow holding not found', 'ESCROW_NOT_FOUND');
+      }
+      if (holding.status === EscrowStatus.RELEASED) {
+        throw new AppError(409, 'Escrow funds already released', 'ESCROW_ALREADY_RELEASED');
+      }
+      if (holding.status !== EscrowStatus.RESERVED) {
+        throw new AppError(
+          400,
+          `Cannot release escrow holding in status ${holding.status}`,
+          'INVALID_ESCROW_STATUS',
+        );
+      }
+      if (holding.currency !== input.currency) {
+        throw new AppError(
+          400,
+          `Currency mismatch: holding is in ${holding.currency}, requested release in ${input.currency}`,
+          'CURRENCY_MISMATCH',
+        );
+      }
+
+      await this.getOrCreateSystemAccount(
+        FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.code,
+        FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.name,
+        FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.type,
+      );
+      await this.getOrCreateSystemAccount(
+        FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PLATFORM_FEE_REVENUE.code,
+        FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PLATFORM_FEE_REVENUE.name,
+        FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PLATFORM_FEE_REVENUE.type,
+      );
+      const workerAccount = await this.getUserAccount(input.seekerId);
+
+      const journal = await this.createJournalEntry({
+        eventType: JournalEventType.PAYMENT_RELEASE,
+        relatedTaskId: input.taskId,
+        idempotencyKey: input.idempotencyKey,
+        description: input.description,
+        currency: input.currency,
+        lines: [
+          {
+            accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.code,
+            direction: LedgerDirection.DEBIT,
+            amount: input.grossAmount,
+          },
+          {
+            accountCode: workerAccount.accountCode,
+            direction: LedgerDirection.CREDIT,
+            amount: input.netAmount,
+          },
+          {
+            accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PLATFORM_FEE_REVENUE.code,
+            direction: LedgerDirection.CREDIT,
+            amount: input.platformFee,
+          },
+        ],
+      });
+
+      await this.updateWalletBalances(input.seekerId, input.netAmount, 0, input.netAmount);
+
+      const updatedHolding = await this.updateEscrowHoldingStatus(
+        holding.id,
+        EscrowStatus.RELEASED,
+        new Date(),
+      );
+
+      return {
+        escrow: updatedHolding,
+        journal,
+      };
+    } catch (err) {
+      this.wallets = walletsSnapshot;
+      this.accounts = accountsSnapshot;
+      this.escrowHoldings = holdingsSnapshot;
+      this.journalEntries = journalsSnapshot;
+      this.ledgerEntries = ledgersSnapshot;
+      this.entryCounter = counterSnapshot;
+      throw err;
+    }
+  }
+
+  async atomicRefundEscrow(
+    input: AtomicRefundEscrowInput,
+  ): Promise<{ escrow: EscrowHoldingDTO; journal: JournalEntryDTO }> {
+    const accountsSnapshot = new Map(this.accounts);
+    const holdingsSnapshot = new Map(this.escrowHoldings);
+    const journalsSnapshot = [...this.journalEntries];
+    const ledgersSnapshot = [...this.ledgerEntries];
+    const counterSnapshot = this.entryCounter;
+
+    try {
+      const holding =
+        this.escrowHoldings.get(input.taskId) ||
+        Array.from(this.escrowHoldings.values()).find((h) => h.id === input.holdingId);
+      if (!holding) {
+        throw new AppError(404, 'Escrow holding not found', 'ESCROW_NOT_FOUND');
+      }
+      if (holding.status !== EscrowStatus.RESERVED) {
+        throw new AppError(
+          400,
+          `Cannot refund holding in status ${holding.status}`,
+          'INVALID_ESCROW_STATUS',
+        );
+      }
+      if (holding.currency !== input.currency) {
+        throw new AppError(
+          400,
+          `Currency mismatch: holding is in ${holding.currency}, requested refund in ${input.currency}`,
+          'CURRENCY_MISMATCH',
+        );
+      }
+
+      const journal = await this.createJournalEntry({
+        eventType: JournalEventType.PAYMENT_REFUND,
+        relatedTaskId: input.taskId,
+        idempotencyKey: input.idempotencyKey,
+        description: input.description,
+        currency: input.currency,
+        lines: [
+          {
+            accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.code,
+            direction: LedgerDirection.DEBIT,
+            amount: input.grossAmount,
+          },
+          {
+            accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.code,
+            direction: LedgerDirection.CREDIT,
+            amount: input.grossAmount,
+          },
+        ],
+      });
+
+      const updatedHolding = await this.updateEscrowHoldingStatus(
+        holding.id,
+        EscrowStatus.REFUNDED,
+      );
+
+      return {
+        escrow: updatedHolding,
+        journal,
+      };
+    } catch (err) {
+      this.accounts = accountsSnapshot;
+      this.escrowHoldings = holdingsSnapshot;
+      this.journalEntries = journalsSnapshot;
+      this.ledgerEntries = ledgersSnapshot;
+      this.entryCounter = counterSnapshot;
+      throw err;
+    }
+  }
+
+  async atomicRequestPayout(input: AtomicPayoutInput): Promise<PayoutDTO> {
+    const walletsSnapshot = new Map(this.wallets);
+    const accountsSnapshot = new Map(this.accounts);
+    const payoutsSnapshot = new Map(this.payouts);
+    const journalsSnapshot = [...this.journalEntries];
+    const ledgersSnapshot = [...this.ledgerEntries];
+    const counterSnapshot = this.entryCounter;
+
+    try {
+      if (input.idempotencyKey) {
+        const existing = await this.findPayoutByIdempotencyKey(input.idempotencyKey);
+        if (existing) {
+          if (existing.userId !== input.userId) {
+            throw new AppError(
+              409,
+              'Idempotency key belongs to another user or transaction',
+              'IDEMPOTENCY_CONFLICT',
+            );
+          }
+          return existing;
+        }
+      }
+
+      const wallet = await this.getOrCreateWallet(input.userId);
+      const available = Money.fromNumber(wallet.availableBalance, input.currency);
+      const amount = Money.fromNumber(input.amount, input.currency);
+
+      if (available.isLessThan(amount)) {
+        throw new AppError(
+          400,
+          `Insufficient available balance ($${available.toFixed(2)}) for payout of $${amount.toFixed(2)}`,
+          'INSUFFICIENT_FUNDS',
+        );
+      }
+
+      await this.updateWalletBalances(input.userId, -amount.toNumber(), 0, 0);
+
+      const workerAccount = await this.getUserAccount(input.userId);
+      await this.getOrCreateSystemAccount(
+        FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PAYOUT_CLEARING.code,
+        FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PAYOUT_CLEARING.name,
+        FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PAYOUT_CLEARING.type,
+      );
+
+      await this.createJournalEntry({
+        eventType: JournalEventType.PAYOUT_DISBURSEMENT,
+        idempotencyKey: `payout-disburse-${input.idempotencyKey}`,
+        description: `Disbursement payout of $${amount.toFixed(2)} via ${input.payoutMethod}`,
+        currency: input.currency,
+        lines: [
+          {
+            accountCode: workerAccount.accountCode,
+            direction: LedgerDirection.DEBIT,
+            amount: amount.toNumber(),
+          },
+          {
+            accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PAYOUT_CLEARING.code,
+            direction: LedgerDirection.CREDIT,
+            amount: amount.toNumber(),
+          },
+        ],
+      });
+
+      const payout = await this.createPayout({
+        userId: input.userId,
+        amount: amount.toNumber(),
+        payoutMethod: input.payoutMethod,
+        destinationDetails: input.destinationDetails,
+        idempotencyKey: input.idempotencyKey,
+      });
+
+      return payout;
+    } catch (err) {
+      this.wallets = walletsSnapshot;
+      this.accounts = accountsSnapshot;
+      this.payouts = payoutsSnapshot;
+      this.journalEntries = journalsSnapshot;
+      this.ledgerEntries = ledgersSnapshot;
+      this.entryCounter = counterSnapshot;
+      throw err;
+    }
   }
 
   // --------------------------------------------------------------------------

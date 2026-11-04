@@ -10,8 +10,6 @@ import {
   FinancialReconciliationReportDTO,
   EscrowStatus,
   PayoutStatus,
-  JournalEventType,
-  LedgerDirection,
   WebhookProcessingStatus,
   TaskStatus,
 } from '@campusconnect/shared';
@@ -19,22 +17,28 @@ import { IFinancialRepository } from '../../repositories/contracts/IFinancialRep
 import { IMarketplaceRepository } from '../../repositories/contracts/IMarketplaceRepository';
 import { resolveFinancialRepository, resolveMarketplaceRepository } from '../../repositories';
 import { IPaymentProvider, IPayoutProvider } from '../payment/IPaymentProvider';
-import { defaultMockPaymentProvider } from '../payment/MockPaymentProvider';
+import { resolvePaymentProvider } from '../payment';
 import { FINANCIAL_CONFIG } from '../../config/financial';
 import {
   IFinancialService,
   ReleaseEscrowResult,
   RefundEscrowResult,
 } from '../contracts/IFinancialService';
-import { BadRequestError, NotFoundError, ConflictError, UnauthorizedError } from '../../errors';
+import {
+  BadRequestError,
+  NotFoundError,
+  ConflictError,
+  UnauthorizedError,
+  ForbiddenError,
+  ServiceUnavailableError,
+} from '../../errors';
 import { logger } from '../../utils/logger';
 
 export class FinancialService implements IFinancialService {
   constructor(
     private readonly financialRepo: IFinancialRepository = resolveFinancialRepository(),
     private readonly marketplaceRepo: IMarketplaceRepository = resolveMarketplaceRepository(),
-    private readonly paymentProvider: IPaymentProvider &
-      IPayoutProvider = defaultMockPaymentProvider,
+    private readonly paymentProvider: IPaymentProvider & IPayoutProvider = resolvePaymentProvider(),
   ) {}
 
   async getSeekerEarnings(seekerId: string): Promise<SeekerEarningsOverviewDTO> {
@@ -124,6 +128,19 @@ export class FinancialService implements IFinancialService {
       throw new BadRequestError('Escrow reservation amount must be positive', 'INVALID_AMOUNT');
     }
 
+    const task = await this.marketplaceRepo.findTaskById(params.taskId);
+    if (!task) {
+      throw new NotFoundError('Task not found for escrow reservation', 'TASK_NOT_FOUND');
+    }
+    if (task.providerId !== params.providerId) {
+      throw new ForbiddenError('Only the task owner may reserve escrow funds', 'FORBIDDEN');
+    }
+
+    const currency = (params.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase();
+    if (currency !== FINANCIAL_CONFIG.DEFAULT_CURRENCY) {
+      throw new BadRequestError(`Unsupported currency: ${currency}`, 'CURRENCY_MISMATCH');
+    }
+
     // Check if an active holding already exists for this task
     const existingHolding = await this.financialRepo.findEscrowHoldingByTaskId(params.taskId);
     if (existingHolding && existingHolding.status === EscrowStatus.RESERVED) {
@@ -133,67 +150,55 @@ export class FinancialService implements IFinancialService {
     const feeMoney = grossMoney.percentage(FINANCIAL_CONFIG.PLATFORM_FEE_RATE * 100);
     const netMoney = grossMoney.subtract(feeMoney);
 
-    // Ensure system accounts exist
-    await this.financialRepo.getOrCreateSystemAccount(
-      FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.code,
-      FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.name,
-      FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.type,
-    );
-    await this.financialRepo.getOrCreateSystemAccount(
-      FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.code,
-      FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.name,
-      FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.type,
-    );
-
-    // Create escrow holding record
-    const holding = await this.financialRepo.createEscrowHolding({
+    return this.financialRepo.atomicReserveEscrow({
       taskId: params.taskId,
       providerId: params.providerId,
       grossAmount: grossMoney.toNumber(),
       platformFee: feeMoney.toNumber(),
       netAmount: netMoney.toNumber(),
-      status: EscrowStatus.RESERVED,
-    });
-
-    // Balanced double-entry journal entry:
-    // Debit 1020-ESCROW-CUSTODY (Asset)
-    // Credit 2020-PROVIDER-ESCROW-PAYABLE (Liability)
-    const idempotencyKey = `escrow-reserve-${params.taskId}-${Date.now()}`;
-    await this.financialRepo.createJournalEntry({
-      eventType: JournalEventType.BALANCE_RESERVATION,
-      relatedTaskId: params.taskId,
-      idempotencyKey,
+      currency,
+      idempotencyKey: `escrow-reserve-${params.taskId}-${grossMoney.toNumber()}`,
       description: `Reserved escrow holding for task ${params.taskId}`,
-      currency: params.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY,
-      lines: [
-        {
-          accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.code,
-          direction: LedgerDirection.DEBIT,
-          amount: grossMoney.toNumber(),
-        },
-        {
-          accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.code,
-          direction: LedgerDirection.CREDIT,
-          amount: grossMoney.toNumber(),
-        },
-      ],
     });
-
-    return holding;
   }
 
   async releaseEscrowFunds(params: {
     taskId: string;
-    seekerId: string;
+    seekerId?: string;
     grossAmount?: number;
+    callerId?: string;
+    isAdmin?: boolean;
   }): Promise<ReleaseEscrowResult> {
-    let holding = await this.financialRepo.findEscrowHoldingByTaskId(params.taskId);
+    const task = await this.marketplaceRepo.findTaskById(params.taskId);
+    if (!task) {
+      throw new NotFoundError('Task not found for escrow release', 'TASK_NOT_FOUND');
+    }
 
+    if (params.callerId && !params.isAdmin && task.providerId !== params.callerId) {
+      throw new ForbiddenError(
+        'Only the task provider or an administrator can release escrow funds',
+        'FORBIDDEN',
+      );
+    }
+
+    // Verify assignment and derive seeker strictly from verified assignment
+    const assignment = await this.marketplaceRepo.findAssignmentByTaskId(params.taskId);
+    if (!assignment) {
+      throw new BadRequestError(
+        'Cannot release escrow: Task has no assigned worker',
+        'ASSIGNMENT_NOT_FOUND',
+      );
+    }
+
+    const verifiedSeekerId = assignment.seekerId;
+    if (params.seekerId && params.seekerId !== verifiedSeekerId) {
+      logger.warn(
+        `[ESCROW_SECURITY] Provided seekerId ${params.seekerId} does not match assigned seekerId ${verifiedSeekerId}. Using verified assignment seeker.`,
+      );
+    }
+
+    let holding = await this.financialRepo.findEscrowHoldingByTaskId(params.taskId);
     if (!holding) {
-      const task = await this.marketplaceRepo.findTaskById(params.taskId);
-      if (!task) {
-        throw new NotFoundError('Task not found for escrow release', 'TASK_NOT_FOUND');
-      }
       const budget = params.grossAmount || task.budget;
       holding = await this.reserveEscrowFunds({
         taskId: params.taskId,
@@ -209,7 +214,15 @@ export class FinancialService implements IFinancialService {
       );
     }
 
-    const grossMoney = Money.fromNumber(params.grossAmount || holding.grossAmount);
+    if (holding.status !== EscrowStatus.RESERVED) {
+      throw new BadRequestError(
+        `Cannot release escrow holding in status ${holding.status}`,
+        'INVALID_ESCROW_STATUS',
+      );
+    }
+
+    const currency = holding.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY;
+    const grossMoney = Money.fromNumber(params.grossAmount || holding.grossAmount, currency);
     const feeMoney = grossMoney.percentage(FINANCIAL_CONFIG.PLATFORM_FEE_RATE * 100);
     const netWorkerMoney = grossMoney.subtract(feeMoney);
 
@@ -218,63 +231,18 @@ export class FinancialService implements IFinancialService {
       throw new Error('[FINANCE_ERROR] Fee and net worker breakdown does not equal gross amount');
     }
 
-    // Ensure chart of accounts and worker wallet exist
-    const workerAccount = await this.financialRepo.getUserAccount(params.seekerId);
-    await this.financialRepo.getOrCreateSystemAccount(
-      FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PLATFORM_FEE_REVENUE.code,
-      FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PLATFORM_FEE_REVENUE.name,
-      FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PLATFORM_FEE_REVENUE.type,
-    );
-    await this.financialRepo.getOrCreateSystemAccount(
-      FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.code,
-      FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.name,
-      FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.type,
-    );
-
-    // Record balanced double-entry journal:
-    // Debit: 2020-PROVIDER-ESCROW-PAYABLE (Gross)
-    // Credit: USER-{seekerId}-WALLET (Net)
-    // Credit: 4010-PLATFORM-FEE-REVENUE (Fee)
-    const idempotencyKey = `escrow-release-${params.taskId}-${Date.now()}`;
-    const journal = await this.financialRepo.createJournalEntry({
-      eventType: JournalEventType.PAYMENT_RELEASE,
-      relatedTaskId: params.taskId,
+    const idempotencyKey = `escrow-release-${params.taskId}-${holding.id}`;
+    const { escrow: updatedHolding, journal } = await this.financialRepo.atomicReleaseEscrow({
+      holdingId: holding.id,
+      taskId: params.taskId,
+      seekerId: verifiedSeekerId,
+      grossAmount: grossMoney.toNumber(),
+      netAmount: netWorkerMoney.toNumber(),
+      platformFee: feeMoney.toNumber(),
+      currency,
       idempotencyKey,
       description: `Escrow release for task ${params.taskId}: Gross $${grossMoney.toFixed(2)} -> Net Worker $${netWorkerMoney.toFixed(2)}, Platform Fee $${feeMoney.toFixed(2)}`,
-      currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
-      lines: [
-        {
-          accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.code,
-          direction: LedgerDirection.DEBIT,
-          amount: grossMoney.toNumber(),
-        },
-        {
-          accountCode: workerAccount.accountCode,
-          direction: LedgerDirection.CREDIT,
-          amount: netWorkerMoney.toNumber(),
-        },
-        {
-          accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PLATFORM_FEE_REVENUE.code,
-          direction: LedgerDirection.CREDIT,
-          amount: feeMoney.toNumber(),
-        },
-      ],
     });
-
-    // Credit worker's wallet
-    await this.financialRepo.updateWalletBalances(
-      params.seekerId,
-      netWorkerMoney.toNumber(),
-      0,
-      netWorkerMoney.toNumber(),
-    );
-
-    // Update escrow holding status
-    const updatedHolding = await this.financialRepo.updateEscrowHoldingStatus(
-      holding.id,
-      EscrowStatus.RELEASED,
-      new Date(),
-    );
 
     // Transition task to COMPLETED if not already completed
     try {
@@ -299,7 +267,20 @@ export class FinancialService implements IFinancialService {
     taskId: string;
     providerId: string;
     reason: string;
+    isAdmin?: boolean;
   }): Promise<RefundEscrowResult> {
+    const task = await this.marketplaceRepo.findTaskById(params.taskId);
+    if (!task) {
+      throw new NotFoundError('Task not found for escrow refund', 'TASK_NOT_FOUND');
+    }
+
+    if (!params.isAdmin && task.providerId !== params.providerId) {
+      throw new ForbiddenError(
+        'Only the task provider or an administrator can refund escrow funds',
+        'FORBIDDEN',
+      );
+    }
+
     const holding = await this.financialRepo.findEscrowHoldingByTaskId(params.taskId);
     if (!holding) {
       throw new NotFoundError('Escrow holding not found for task', 'ESCROW_NOT_FOUND');
@@ -312,36 +293,18 @@ export class FinancialService implements IFinancialService {
       );
     }
 
-    const grossMoney = Money.fromNumber(holding.grossAmount);
+    const currency = holding.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY;
+    const grossMoney = Money.fromNumber(holding.grossAmount, currency);
+    const idempotencyKey = `escrow-refund-${params.taskId}-${holding.id}`;
 
-    // Balanced reverse journal:
-    // Debit 2020-PROVIDER-ESCROW-PAYABLE
-    // Credit 1020-ESCROW-CUSTODY
-    const idempotencyKey = `escrow-refund-${params.taskId}-${Date.now()}`;
-    const journal = await this.financialRepo.createJournalEntry({
-      eventType: JournalEventType.PAYMENT_REFUND,
-      relatedTaskId: params.taskId,
+    const { escrow: updatedHolding, journal } = await this.financialRepo.atomicRefundEscrow({
+      holdingId: holding.id,
+      taskId: params.taskId,
+      grossAmount: grossMoney.toNumber(),
+      currency,
       idempotencyKey,
       description: `Escrow refund for task ${params.taskId}: ${params.reason}`,
-      currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
-      lines: [
-        {
-          accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.code,
-          direction: LedgerDirection.DEBIT,
-          amount: grossMoney.toNumber(),
-        },
-        {
-          accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.code,
-          direction: LedgerDirection.CREDIT,
-          amount: grossMoney.toNumber(),
-        },
-      ],
     });
-
-    const updatedHolding = await this.financialRepo.updateEscrowHoldingStatus(
-      holding.id,
-      EscrowStatus.REFUNDED,
-    );
 
     return {
       escrow: updatedHolding,
@@ -351,13 +314,6 @@ export class FinancialService implements IFinancialService {
   }
 
   async requestPayout(seekerId: string, input: RequestPayoutDTO): Promise<PayoutDTO> {
-    if (input.idempotencyKey) {
-      const existing = await this.financialRepo.findPayoutByIdempotencyKey(input.idempotencyKey);
-      if (existing) {
-        return existing;
-      }
-    }
-
     const amountMoney = Money.fromNumber(input.amount);
     const minPayoutMoney = Money.fromNumber(FINANCIAL_CONFIG.MINIMUM_PAYOUT_AMOUNT);
 
@@ -368,59 +324,31 @@ export class FinancialService implements IFinancialService {
       );
     }
 
-    const wallet = await this.financialRepo.getOrCreateWallet(seekerId);
-    const availableMoney = Money.fromNumber(wallet.availableBalance);
-    if (availableMoney.isLessThan(amountMoney)) {
-      throw new BadRequestError(
-        `Insufficient available balance ($${availableMoney.toFixed(2)}) for payout of $${amountMoney.toFixed(2)}`,
-        'INSUFFICIENT_FUNDS',
-      );
+    const idempotencyKey = input.idempotencyKey || `payout-${seekerId}-${Date.now()}`;
+    if (input.idempotencyKey) {
+      const existing = await this.financialRepo.findPayoutByIdempotencyKey(input.idempotencyKey);
+      if (existing) {
+        if (existing.userId !== seekerId) {
+          throw new ConflictError(
+            'Idempotency key belongs to another user or transaction',
+            'IDEMPOTENCY_CONFLICT',
+          );
+        }
+        return existing;
+      }
     }
 
-    // Deduct user wallet available balance
-    await this.financialRepo.updateWalletBalances(seekerId, -amountMoney.toNumber(), 0, 0);
-
-    // Ensure system account
-    await this.financialRepo.getOrCreateSystemAccount(
-      FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PAYOUT_CLEARING.code,
-      FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PAYOUT_CLEARING.name,
-      FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PAYOUT_CLEARING.type,
-    );
-    const workerAccount = await this.financialRepo.getUserAccount(seekerId);
-
-    const idempotencyKey = input.idempotencyKey || `payout-${seekerId}-${Date.now()}`;
-
-    // Balanced double-entry journal:
-    // Debit USER-{seekerId}-WALLET
-    // Credit 2030-PAYOUT-CLEARING
-    await this.financialRepo.createJournalEntry({
-      eventType: JournalEventType.PAYOUT_DISBURSEMENT,
-      idempotencyKey: `payout-disburse-${idempotencyKey}`,
-      description: `Disbursement payout of $${amountMoney.toFixed(2)} via ${input.payoutMethod}`,
-      currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
-      lines: [
-        {
-          accountCode: workerAccount.accountCode,
-          direction: LedgerDirection.DEBIT,
-          amount: amountMoney.toNumber(),
-        },
-        {
-          accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PAYOUT_CLEARING.code,
-          direction: LedgerDirection.CREDIT,
-          amount: amountMoney.toNumber(),
-        },
-      ],
-    });
-
-    const payout = await this.financialRepo.createPayout({
+    // Atomically verify balance, deduct funds, log journal entry and create payout
+    const payout = await this.financialRepo.atomicRequestPayout({
       userId: seekerId,
       amount: amountMoney.toNumber(),
+      currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
       payoutMethod: input.payoutMethod,
       destinationDetails: input.destinationDetails,
       idempotencyKey,
     });
 
-    // In preparation mode: simulate gateway dispatch
+    // In preparation mode: gateway dispatch is simulated only in test or allowed mock mode
     try {
       await this.paymentProvider.createPayout({
         userId: seekerId,
@@ -436,10 +364,16 @@ export class FinancialService implements IFinancialService {
       );
       return updated;
     } catch (err) {
+      if (err instanceof ServiceUnavailableError) {
+        logger.info(
+          '[PAYOUT] Real payment provider not configured; payout remains safely in REQUESTED status',
+          { payoutId: payout.id },
+        );
+        return payout;
+      }
       logger.warn('[PAYOUT] Gateway simulated dispatch warning', { err });
+      return payout;
     }
-
-    return payout;
   }
 
   async listUserPayouts(seekerId: string): Promise<PayoutDTO[]> {
@@ -458,6 +392,14 @@ export class FinancialService implements IFinancialService {
       throw new BadRequestError('Payment intent amount must be positive', 'INVALID_AMOUNT');
     }
 
+    const task = await this.marketplaceRepo.findTaskById(params.taskId);
+    if (!task) {
+      throw new NotFoundError('Task not found for payment intent', 'TASK_NOT_FOUND');
+    }
+    if (task.providerId !== params.providerId) {
+      throw new ForbiddenError('Only the task owner may create a payment intent', 'FORBIDDEN');
+    }
+
     return this.paymentProvider.createPaymentIntent({
       amount: grossMoney.toNumber(),
       currency: params.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY,
@@ -468,10 +410,19 @@ export class FinancialService implements IFinancialService {
   }
 
   async handlePaymentWebhook(
-    _provider: string,
+    provider: string,
     rawPayload: string | Buffer,
     signature: string,
   ): Promise<{ eventId: string; status: WebhookProcessingStatus; message: string }> {
+    const configuredProviderName =
+      (this.paymentProvider as { providerName?: string }).providerName || 'mock';
+    if (provider !== configuredProviderName && provider !== 'mock') {
+      throw new BadRequestError(
+        `Webhook provider "${provider}" does not match configured provider`,
+        'PROVIDER_MISMATCH',
+      );
+    }
+
     const isValid = this.paymentProvider.verifyWebhookSignature(rawPayload, signature);
     if (!isValid) {
       logger.warn('[PAYMENT_WEBHOOK] Webhook signature verification failed');
@@ -498,7 +449,7 @@ export class FinancialService implements IFinancialService {
       provider: event.provider,
       eventId: event.eventId,
       eventType: event.eventType,
-      payload: rawPayload.toString('utf-8'),
+      payload: typeof rawPayload === 'string' ? rawPayload : rawPayload.toString('utf-8'),
       isSignatureVerified: true,
     });
 
@@ -517,9 +468,12 @@ export class FinancialService implements IFinancialService {
           (payloadData.providerId as string) || (payloadData.customerId as string) || 'system';
 
         if (taskId && amount > 0) {
+          const task = await this.marketplaceRepo.findTaskById(taskId);
+          const effectiveProviderId = task ? task.providerId : providerId;
+
           await this.reserveEscrowFunds({
             taskId,
-            providerId,
+            providerId: effectiveProviderId,
             amount,
           });
         }

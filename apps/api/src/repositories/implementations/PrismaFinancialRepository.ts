@@ -22,6 +22,10 @@ import {
   CreateEscrowHoldingData,
   CreatePayoutData,
   CreateWebhookEventData,
+  AtomicReserveEscrowInput,
+  AtomicReleaseEscrowInput,
+  AtomicRefundEscrowInput,
+  AtomicPayoutInput,
 } from '../contracts/IFinancialRepository';
 import { prisma } from '../../config/db';
 import { FINANCIAL_CONFIG } from '../../config/financial';
@@ -287,11 +291,12 @@ export class PrismaFinancialRepository implements IFinancialRepository {
         );
       }
 
-      let totalDebit = Money.zero();
-      let totalCredit = Money.zero();
+      const currency = (input.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase();
+      let totalDebit = Money.zero(currency);
+      let totalCredit = Money.zero(currency);
 
       for (const line of input.lines) {
-        const money = Money.fromNumber(line.amount);
+        const money = Money.fromNumber(line.amount, currency);
         if (money.isZero() || money.isNegative()) {
           throw new AppError(
             400,
@@ -330,21 +335,30 @@ export class PrismaFinancialRepository implements IFinancialRepository {
                 'ACCOUNT_NOT_FOUND',
               );
             }
+            if (currency !== FINANCIAL_CONFIG.DEFAULT_CURRENCY) {
+              throw new AppError(
+                400,
+                `Unsupported currency: ${currency}. Single-currency baseline is ${FINANCIAL_CONFIG.DEFAULT_CURRENCY}.`,
+                'CURRENCY_MISMATCH',
+              );
+            }
             accountMap.set(line.accountCode, acc.id);
           }
         }
 
         const journal = await tx.journalEntry.create({
           data: {
-            eventType: input.eventType,
+            eventType:
+              input.eventType as unknown as import('@prisma/client').$Enums.JournalEventType,
             relatedTaskId: input.relatedTaskId,
             idempotencyKey: input.idempotencyKey,
             description: input.description,
             lines: {
               create: input.lines.map((l) => ({
                 accountId: accountMap.get(l.accountCode)!,
-                direction: l.direction,
-                amount: new Prisma.Decimal(Money.fromNumber(l.amount).toFixed(2)),
+                direction:
+                  l.direction as unknown as import('@prisma/client').$Enums.LedgerDirection,
+                amount: new Prisma.Decimal(Money.fromNumber(l.amount, currency).toFixed(2)),
               })),
             },
           },
@@ -540,7 +554,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
           userId: data.userId,
           amount: new Prisma.Decimal(Money.fromNumber(data.amount).toFixed(2)),
           payoutMethod: data.payoutMethod,
-          destinationDetails: data.destinationDetails as any,
+          destinationDetails: data.destinationDetails as unknown as Prisma.InputJsonValue,
           idempotencyKey: data.idempotencyKey,
           status: PayoutStatus.REQUESTED,
         },
@@ -618,7 +632,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
           provider: data.provider,
           eventId: data.eventId,
           eventType: data.eventType,
-          payload: data.payload as any,
+          payload: data.payload as Prisma.InputJsonValue,
           isSignatureVerified: data.isSignatureVerified ?? false,
           processedStatus: WebhookProcessingStatus.PENDING,
         },
@@ -818,6 +832,467 @@ export class PrismaFinancialRepository implements IFinancialRepository {
           totalReleasedAmount: totalReleased.toNumber(),
         },
       };
+    } catch (err) {
+      this.handleDbError(err);
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Atomic Operations
+  // --------------------------------------------------------------------------
+
+  private async getOrCreateSystemAccountInTx(
+    tx: Prisma.TransactionClient,
+    code: string,
+    name: string,
+    type: AccountType,
+  ) {
+    let account = await tx.ledgerAccount.findUnique({ where: { accountCode: code } });
+    if (!account) {
+      account = await tx.ledgerAccount.create({
+        data: {
+          accountCode: code,
+          accountName: name,
+          type: type as unknown as import('@prisma/client').$Enums.AccountType,
+          isSystem: true,
+        },
+      });
+    }
+    return account;
+  }
+
+  private async getUserAccountInTx(tx: Prisma.TransactionClient, userId: string) {
+    const code = `USER-${userId}-WALLET`;
+    let account = await tx.ledgerAccount.findUnique({ where: { accountCode: code } });
+    if (!account) {
+      account = await tx.ledgerAccount.create({
+        data: {
+          accountCode: code,
+          accountName: `User Wallet Liability Account (${userId.slice(0, 8)})`,
+          type: AccountType.LIABILITY as unknown as import('@prisma/client').$Enums.AccountType,
+          userId,
+          isSystem: false,
+        },
+      });
+    }
+    return account;
+  }
+
+  private async getOrCreateWalletInTx(tx: Prisma.TransactionClient, userId: string) {
+    let wallet = await tx.wallet.findUnique({ where: { userId } });
+    if (!wallet) {
+      wallet = await tx.wallet.create({
+        data: {
+          userId,
+          availableBalance: new Prisma.Decimal('0.00'),
+          pendingBalance: new Prisma.Decimal('0.00'),
+          lifetimeEarnings: new Prisma.Decimal('0.00'),
+        },
+      });
+    }
+    return wallet;
+  }
+
+  private async createJournalEntryInTx(
+    tx: Prisma.TransactionClient,
+    input: CreateJournalEntryInput,
+  ): Promise<JournalEntryDTO> {
+    const currency = (input.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase();
+    const existing = await tx.journalEntry.findUnique({
+      where: { idempotencyKey: input.idempotencyKey },
+      include: { lines: { include: { account: true } } },
+    });
+    if (existing) {
+      return this.mapJournalEntry(existing);
+    }
+
+    const accountMap = new Map<string, string>();
+    for (const line of input.lines) {
+      if (!accountMap.has(line.accountCode)) {
+        const acc = await tx.ledgerAccount.findUnique({
+          where: { accountCode: line.accountCode },
+        });
+        if (!acc) {
+          throw new AppError(
+            400,
+            `Ledger account "${line.accountCode}" not found`,
+            'ACCOUNT_NOT_FOUND',
+          );
+        }
+        accountMap.set(line.accountCode, acc.id);
+      }
+    }
+
+    const journal = await tx.journalEntry.create({
+      data: {
+        eventType: input.eventType as unknown as import('@prisma/client').$Enums.JournalEventType,
+        relatedTaskId: input.relatedTaskId,
+        idempotencyKey: input.idempotencyKey,
+        description: input.description,
+        lines: {
+          create: input.lines.map((l) => ({
+            accountId: accountMap.get(l.accountCode)!,
+            direction: l.direction as unknown as import('@prisma/client').$Enums.LedgerDirection,
+            amount: new Prisma.Decimal(Money.fromNumber(l.amount, currency).toFixed(2)),
+          })),
+        },
+      },
+      include: {
+        lines: {
+          include: {
+            account: true,
+          },
+        },
+      },
+    });
+
+    return this.mapJournalEntry(journal);
+  }
+
+  async atomicReserveEscrow(input: AtomicReserveEscrowInput): Promise<EscrowHoldingDTO> {
+    try {
+      return await this.db.$transaction(async (tx) => {
+        const existingHolding = await tx.escrowHolding.findUnique({
+          where: { taskId: input.taskId },
+          include: { task: true, seeker: { include: { profile: true } } },
+        });
+
+        if (existingHolding && existingHolding.status === EscrowStatus.RESERVED) {
+          return this.mapEscrow(existingHolding);
+        }
+
+        await this.getOrCreateSystemAccountInTx(
+          tx,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.code,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.name,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.type,
+        );
+        await this.getOrCreateSystemAccountInTx(
+          tx,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.code,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.name,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.type,
+        );
+
+        let holding;
+        if (existingHolding) {
+          holding = await tx.escrowHolding.update({
+            where: { id: existingHolding.id },
+            data: {
+              providerId: input.providerId,
+              seekerId: input.seekerId,
+              grossAmount: new Prisma.Decimal(Money.fromNumber(input.grossAmount).toFixed(2)),
+              platformFee: new Prisma.Decimal(Money.fromNumber(input.platformFee).toFixed(2)),
+              netAmount: new Prisma.Decimal(Money.fromNumber(input.netAmount).toFixed(2)),
+              status: EscrowStatus.RESERVED,
+            },
+            include: { task: true, seeker: { include: { profile: true } } },
+          });
+        } else {
+          holding = await tx.escrowHolding.create({
+            data: {
+              taskId: input.taskId,
+              providerId: input.providerId,
+              seekerId: input.seekerId,
+              grossAmount: new Prisma.Decimal(Money.fromNumber(input.grossAmount).toFixed(2)),
+              platformFee: new Prisma.Decimal(Money.fromNumber(input.platformFee).toFixed(2)),
+              netAmount: new Prisma.Decimal(Money.fromNumber(input.netAmount).toFixed(2)),
+              status: EscrowStatus.RESERVED,
+            },
+            include: { task: true, seeker: { include: { profile: true } } },
+          });
+        }
+
+        await this.createJournalEntryInTx(tx, {
+          eventType: JournalEventType.BALANCE_RESERVATION,
+          relatedTaskId: input.taskId,
+          idempotencyKey: input.idempotencyKey,
+          description: input.description,
+          currency: input.currency,
+          lines: [
+            {
+              accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.code,
+              direction: LedgerDirection.DEBIT,
+              amount: input.grossAmount,
+            },
+            {
+              accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.code,
+              direction: LedgerDirection.CREDIT,
+              amount: input.grossAmount,
+            },
+          ],
+        });
+
+        return this.mapEscrow(holding);
+      });
+    } catch (err) {
+      this.handleDbError(err);
+    }
+  }
+
+  async atomicReleaseEscrow(
+    input: AtomicReleaseEscrowInput,
+  ): Promise<{ escrow: EscrowHoldingDTO; journal: JournalEntryDTO }> {
+    try {
+      return await this.db.$transaction(async (tx) => {
+        const holding = await tx.escrowHolding.findUnique({
+          where: { id: input.holdingId },
+          include: { task: true, seeker: { include: { profile: true } } },
+        });
+
+        if (!holding) {
+          throw new AppError(404, 'Escrow holding not found', 'ESCROW_NOT_FOUND');
+        }
+        if (holding.status === EscrowStatus.RELEASED) {
+          throw new AppError(409, 'Escrow funds already released', 'ESCROW_ALREADY_RELEASED');
+        }
+        if (holding.status !== EscrowStatus.RESERVED) {
+          throw new AppError(
+            400,
+            `Cannot release escrow holding in status ${holding.status}`,
+            'INVALID_ESCROW_STATUS',
+          );
+        }
+        if (input.currency.toUpperCase() !== FINANCIAL_CONFIG.DEFAULT_CURRENCY.toUpperCase()) {
+          throw new AppError(
+            400,
+            `Currency mismatch: holding is in ${FINANCIAL_CONFIG.DEFAULT_CURRENCY}, requested release in ${input.currency}`,
+            'CURRENCY_MISMATCH',
+          );
+        }
+
+        await this.getOrCreateSystemAccountInTx(
+          tx,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.code,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.name,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.type,
+        );
+        await this.getOrCreateSystemAccountInTx(
+          tx,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PLATFORM_FEE_REVENUE.code,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PLATFORM_FEE_REVENUE.name,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PLATFORM_FEE_REVENUE.type,
+        );
+        const workerAccount = await this.getUserAccountInTx(tx, input.seekerId);
+
+        const journal = await this.createJournalEntryInTx(tx, {
+          eventType: JournalEventType.PAYMENT_RELEASE,
+          relatedTaskId: input.taskId,
+          idempotencyKey: input.idempotencyKey,
+          description: input.description,
+          currency: input.currency,
+          lines: [
+            {
+              accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.code,
+              direction: LedgerDirection.DEBIT,
+              amount: input.grossAmount,
+            },
+            {
+              accountCode: workerAccount.accountCode,
+              direction: LedgerDirection.CREDIT,
+              amount: input.netAmount,
+            },
+            {
+              accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PLATFORM_FEE_REVENUE.code,
+              direction: LedgerDirection.CREDIT,
+              amount: input.platformFee,
+            },
+          ],
+        });
+
+        const wallet = await this.getOrCreateWalletInTx(tx, input.seekerId);
+        const newAvail = Money.fromNumber(Number(wallet.availableBalance)).add(
+          Money.fromNumber(input.netAmount),
+        );
+        const newLifetime = Money.fromNumber(Number(wallet.lifetimeEarnings)).add(
+          Money.fromNumber(input.netAmount),
+        );
+
+        await tx.wallet.update({
+          where: { userId: input.seekerId },
+          data: {
+            availableBalance: new Prisma.Decimal(newAvail.toFixed(2)),
+            lifetimeEarnings: new Prisma.Decimal(newLifetime.toFixed(2)),
+          },
+        });
+
+        const updatedHolding = await tx.escrowHolding.update({
+          where: { id: holding.id },
+          data: {
+            status: EscrowStatus.RELEASED,
+            releasedAt: new Date(),
+          },
+          include: { task: true, seeker: { include: { profile: true } } },
+        });
+
+        return {
+          escrow: this.mapEscrow(updatedHolding),
+          journal,
+        };
+      });
+    } catch (err) {
+      this.handleDbError(err);
+    }
+  }
+
+  async atomicRefundEscrow(
+    input: AtomicRefundEscrowInput,
+  ): Promise<{ escrow: EscrowHoldingDTO; journal: JournalEntryDTO }> {
+    try {
+      return await this.db.$transaction(async (tx) => {
+        const holding = await tx.escrowHolding.findUnique({
+          where: { id: input.holdingId },
+          include: { task: true, seeker: { include: { profile: true } } },
+        });
+
+        if (!holding) {
+          throw new AppError(404, 'Escrow holding not found', 'ESCROW_NOT_FOUND');
+        }
+        if (holding.status !== EscrowStatus.RESERVED) {
+          throw new AppError(
+            400,
+            `Cannot refund holding in status ${holding.status}`,
+            'INVALID_ESCROW_STATUS',
+          );
+        }
+        if (input.currency.toUpperCase() !== FINANCIAL_CONFIG.DEFAULT_CURRENCY.toUpperCase()) {
+          throw new AppError(
+            400,
+            `Currency mismatch: holding is in ${FINANCIAL_CONFIG.DEFAULT_CURRENCY}, requested refund in ${input.currency}`,
+            'CURRENCY_MISMATCH',
+          );
+        }
+
+        await this.getOrCreateSystemAccountInTx(
+          tx,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.code,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.name,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.type,
+        );
+        await this.getOrCreateSystemAccountInTx(
+          tx,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.code,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.name,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.type,
+        );
+
+        const journal = await this.createJournalEntryInTx(tx, {
+          eventType: JournalEventType.PAYMENT_REFUND,
+          relatedTaskId: input.taskId,
+          idempotencyKey: input.idempotencyKey,
+          description: input.description,
+          currency: input.currency,
+          lines: [
+            {
+              accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PROVIDER_ESCROW_PAYABLE.code,
+              direction: LedgerDirection.DEBIT,
+              amount: input.grossAmount,
+            },
+            {
+              accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.ESCROW_CUSTODY.code,
+              direction: LedgerDirection.CREDIT,
+              amount: input.grossAmount,
+            },
+          ],
+        });
+
+        const updatedHolding = await tx.escrowHolding.update({
+          where: { id: holding.id },
+          data: {
+            status: EscrowStatus.REFUNDED,
+          },
+          include: { task: true, seeker: { include: { profile: true } } },
+        });
+
+        return {
+          escrow: this.mapEscrow(updatedHolding),
+          journal,
+        };
+      });
+    } catch (err) {
+      this.handleDbError(err);
+    }
+  }
+
+  async atomicRequestPayout(input: AtomicPayoutInput): Promise<PayoutDTO> {
+    try {
+      return await this.db.$transaction(async (tx) => {
+        if (input.idempotencyKey) {
+          const existing = await tx.payout.findUnique({
+            where: { idempotencyKey: input.idempotencyKey },
+          });
+          if (existing) {
+            if (existing.userId !== input.userId) {
+              throw new AppError(
+                409,
+                'Idempotency key belongs to another user or transaction',
+                'IDEMPOTENCY_CONFLICT',
+              );
+            }
+            return this.mapPayout(existing);
+          }
+        }
+
+        const wallet = await this.getOrCreateWalletInTx(tx, input.userId);
+        const available = Money.fromNumber(Number(wallet.availableBalance), input.currency);
+        const amount = Money.fromNumber(input.amount, input.currency);
+
+        if (available.isLessThan(amount)) {
+          throw new AppError(
+            400,
+            `Insufficient available balance ($${available.toFixed(2)}) for payout of $${amount.toFixed(2)}`,
+            'INSUFFICIENT_FUNDS',
+          );
+        }
+
+        const newAvail = available.subtract(amount);
+        await tx.wallet.update({
+          where: { userId: input.userId },
+          data: {
+            availableBalance: new Prisma.Decimal(newAvail.toFixed(2)),
+          },
+        });
+
+        const workerAccount = await this.getUserAccountInTx(tx, input.userId);
+        await this.getOrCreateSystemAccountInTx(
+          tx,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PAYOUT_CLEARING.code,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PAYOUT_CLEARING.name,
+          FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PAYOUT_CLEARING.type,
+        );
+
+        await this.createJournalEntryInTx(tx, {
+          eventType: JournalEventType.PAYOUT_DISBURSEMENT,
+          idempotencyKey: `payout-disburse-${input.idempotencyKey}`,
+          description: `Disbursement payout of $${amount.toFixed(2)} via ${input.payoutMethod}`,
+          currency: input.currency,
+          lines: [
+            {
+              accountCode: workerAccount.accountCode,
+              direction: LedgerDirection.DEBIT,
+              amount: amount.toNumber(),
+            },
+            {
+              accountCode: FINANCIAL_CONFIG.SYSTEM_ACCOUNTS.PAYOUT_CLEARING.code,
+              direction: LedgerDirection.CREDIT,
+              amount: amount.toNumber(),
+            },
+          ],
+        });
+
+        const payout = await tx.payout.create({
+          data: {
+            userId: input.userId,
+            amount: new Prisma.Decimal(amount.toFixed(2)),
+            payoutMethod: input.payoutMethod,
+            destinationDetails: input.destinationDetails as unknown as Prisma.InputJsonValue,
+            idempotencyKey: input.idempotencyKey,
+            status: PayoutStatus.REQUESTED,
+          },
+        });
+
+        return this.mapPayout(payout);
+      });
     } catch (err) {
       this.handleDbError(err);
     }

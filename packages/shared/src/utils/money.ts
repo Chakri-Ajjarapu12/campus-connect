@@ -2,11 +2,14 @@
  * Exact Decimal Money utility for CampusConnect financial calculations.
  * Ensures zero JavaScript floating-point precision errors by performing
  * arithmetic in integer cents (scaled by 100) or exact string representations.
+ * Strictly enforces single-currency consistency across operations.
  */
 export class Money {
   private readonly cents: bigint;
+  public readonly currency: string;
 
-  constructor(cents: bigint | number | string) {
+  constructor(cents: bigint | number | string, currency = 'USD') {
+    this.currency = currency.toUpperCase();
     if (typeof cents === 'bigint') {
       this.cents = cents;
     } else if (typeof cents === 'number') {
@@ -27,52 +30,61 @@ export class Money {
     }
   }
 
-  static fromNumber(amount: number): Money {
-    return new Money(amount);
+  static fromNumber(amount: number, currency = 'USD'): Money {
+    return new Money(amount, currency);
   }
 
-  static fromString(amount: string): Money {
-    return new Money(amount);
+  static fromString(amount: string, currency = 'USD'): Money {
+    return new Money(amount, currency);
   }
 
-  static fromCents(cents: number | bigint): Money {
-    return new Money(BigInt(cents));
+  static fromCents(cents: number | bigint, currency = 'USD'): Money {
+    return new Money(BigInt(cents), currency);
   }
 
-  static zero(): Money {
-    return new Money(0n);
+  static zero(currency = 'USD'): Money {
+    return new Money(0n, currency);
+  }
+
+  private assertSameCurrency(other: Money): void {
+    if (this.currency !== other.currency) {
+      throw new Error(
+        `Currency mismatch: cannot perform financial operations between ${this.currency} and ${other.currency}`,
+      );
+    }
   }
 
   add(other: Money): Money {
-    return new Money(this.cents + other.cents);
+    this.assertSameCurrency(other);
+    return new Money(this.cents + other.cents, this.currency);
   }
 
   subtract(other: Money): Money {
-    return new Money(this.cents - other.cents);
+    this.assertSameCurrency(other);
+    return new Money(this.cents - other.cents, this.currency);
   }
 
   multiply(factor: number): Money {
     // Multiply by factor rounded to integer cents
     const factorScaled = Math.round(factor * 10000);
     const result = (this.cents * BigInt(factorScaled)) / 10000n;
-    return new Money(result);
+    return new Money(result, this.currency);
   }
 
   divide(divisor: number): Money {
     if (divisor === 0) throw new Error('Division by zero in financial arithmetic');
     const divisorScaled = Math.round(divisor * 10000);
     const result = (this.cents * 10000n) / BigInt(divisorScaled);
-    return new Money(result);
+    return new Money(result, this.currency);
   }
 
   /**
    * Calculates platform fee based on percentage (e.g. 10 for 10%)
    */
   percentage(rate: number): Money {
-    // e.g. 10% on $100 -> rate = 10 -> (10000 cents * 10) / 100
     const basisPoints = BigInt(Math.round(rate * 100));
     const feeCents = (this.cents * basisPoints) / 10000n;
-    return new Money(feeCents);
+    return new Money(feeCents, this.currency);
   }
 
   toNumber(): number {
@@ -106,14 +118,19 @@ export class Money {
   }
 
   equals(other: Money): boolean {
+    if (this.currency !== other.currency) {
+      return false;
+    }
     return this.cents === other.cents;
   }
 
   isGreaterThan(other: Money): boolean {
+    this.assertSameCurrency(other);
     return this.cents > other.cents;
   }
 
   isLessThan(other: Money): boolean {
+    this.assertSameCurrency(other);
     return this.cents < other.cents;
   }
 }
