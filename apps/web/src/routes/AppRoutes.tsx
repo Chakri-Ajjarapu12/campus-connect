@@ -3,77 +3,83 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { PublicLayout } from '../layouts/PublicLayout';
 import { AppLayout } from '../layouts/AppLayout';
 import { AdminLayout } from '../layouts/AdminLayout';
+
+// Public Pages
 import { HomePage } from '../pages/HomePage';
+import { RegisterPage } from '../pages/RegisterPage';
+import { LoginPage } from '../pages/LoginPage';
+import { ForgotPasswordPage } from '../pages/ForgotPasswordPage';
+import { ResetPasswordPage } from '../pages/ResetPasswordPage';
+import { VerifyEmailPage } from '../pages/VerifyEmailPage';
+import { AboutPage } from '../pages/AboutPage';
+import { ContactPage } from '../pages/ContactPage';
+import { HelpCenterPage } from '../pages/HelpCenterPage';
+import { PrivacyPolicyPage, TermsOfServicePage, CookiePolicyPage } from '../pages/LegalPages';
+import { NotFoundPage } from '../pages/NotFoundPage';
+
+// Authenticated Workstation Pages
 import { SeekerDashboardPage } from '../pages/SeekerDashboardPage';
 import { ProviderDashboardPage } from '../pages/ProviderDashboardPage';
-import { PlaceholderPage } from '../pages/PlaceholderPage';
-import { NotFoundPage } from '../pages/NotFoundPage';
+import { RoleSwitcherPage } from '../pages/RoleSwitcherPage';
+import { UserProfilePage } from '../pages/UserProfilePage';
+import { EditProfilePage } from '../pages/EditProfilePage';
+import { NotificationsPage } from '../pages/NotificationsPage';
+
+// Work Seeker Feature Pages
+import { FindTasksPage } from '../pages/FindTasksPage';
+import { TaskDetailsPage } from '../pages/TaskDetailsPage';
+import { ApplyTaskPage } from '../pages/ApplyTaskPage';
+import { MyApplicationsPage } from '../pages/MyApplicationsPage';
+import { AssignedTasksPage } from '../pages/AssignedTasksPage';
+import { SubmitWorkPage } from '../pages/SubmitWorkPage';
+import { SeekerEarningsPage } from '../pages/SeekerEarningsPage';
+
+// Task Provider Feature Pages
+import { PostTaskPage } from '../pages/PostTaskPage';
+import { ProviderTasksPage } from '../pages/ProviderTasksPage';
+import { ProviderEscrowPage } from '../pages/ProviderEscrowPage';
+import { TaskApplicantsPage } from '../pages/TaskApplicantsPage';
+import { ApplicantProfilePage } from '../pages/ApplicantProfilePage';
+import { ReviewSubmissionPage } from '../pages/ReviewSubmissionPage';
+import { RateReviewPage } from '../pages/RateReviewPage';
+
+// Admin Governance Pages
+import { AdminDashboardPage } from '../pages/AdminDashboardPage';
+import { AdminUsersPage } from '../pages/AdminUsersPage';
+import { AdminTasksPage } from '../pages/AdminTasksPage';
+import { AdminDisputesPage } from '../pages/AdminDisputesPage';
 
 export const AppRoutes: React.FC = () => {
   return (
     <Routes>
       {/* ==================================================================== */}
-      {/* PUBLIC ROUTES (Screens 01 - 05)                                      */}
+      {/* PUBLIC ROUTES (Screens 01 - 05 + Informational & Legal)               */}
       {/* ==================================================================== */}
       <Route element={<PublicLayout />}>
         {/* Screen 01: Home Page */}
         <Route path="/" element={<HomePage />} />
 
         {/* Screen 02: Registration Page */}
-        <Route
-          path="/register"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-02"
-              title="User Registration"
-              category="Public"
-              targetPhase="Phase 3: Prompts 8–10"
-              description="Register as a Work Seeker or Task Provider with university selection and email verification."
-            />
-          }
-        />
+        <Route path="/register" element={<RegisterPage />} />
 
         {/* Screen 03: Login Page */}
-        <Route
-          path="/login"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-03"
-              title="Account Login"
-              category="Public"
-              targetPhase="Phase 3: Prompts 8–10"
-              description="Secure authentication with HTTP-only cookies and automatic role-based redirection."
-            />
-          }
-        />
+        <Route path="/login" element={<LoginPage />} />
 
         {/* Screen 04: Password Recovery Page */}
-        <Route
-          path="/forgot-password"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-04"
-              title="Password Recovery"
-              category="Public"
-              targetPhase="Phase 3: Prompts 8–10"
-              description="Request password reset token and update credentials with anti-enumeration protection."
-            />
-          }
-        />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
 
         {/* Screen 05: Email Verification Page */}
-        <Route
-          path="/verify-email/:token"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-05"
-              title="Email Verification"
-              category="Public"
-              targetPhase="Phase 3: Prompts 8–10"
-              description="Validate email ownership using secure cryptographic token links."
-            />
-          }
-        />
+        <Route path="/verify-email/:token" element={<VerifyEmailPage />} />
+
+        {/* Public Informational & Legal Pages */}
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="/contact" element={<ContactPage />} />
+        <Route path="/help" element={<HelpCenterPage />} />
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
+        <Route path="/terms" element={<TermsOfServicePage />} />
+        <Route path="/cookies" element={<CookiePolicyPage />} />
       </Route>
 
       {/* ==================================================================== */}
@@ -90,266 +96,60 @@ export const AppRoutes: React.FC = () => {
         <Route path="/dashboard/provider" element={<ProviderDashboardPage />} />
 
         {/* Screen 06: Role Selection Page */}
-        <Route
-          path="/select-role"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-06"
-              title="Role Selection & Workspace Switcher"
-              category="Account & Profile"
-              targetPhase="Phase 3: Prompts 8–10"
-              description="Toggle between student earning and employer task-provider operating contexts."
-            />
-          }
-        />
+        <Route path="/select-role" element={<RoleSwitcherPage />} />
 
         {/* Screen 07: User Profile Page */}
-        <Route
-          path="/profile/me"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-07"
-              title="My User Profile"
-              category="Account & Profile"
-              targetPhase="Phase 3: Prompts 8–10"
-              description="View verified student badge, bio, skills, rating history, and completed task portfolio."
-            />
-          }
-        />
-        <Route
-          path="/profile/:id"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-07"
-              title="User Profile Details"
-              category="Account & Profile"
-              targetPhase="Phase 3: Prompts 8–10"
-              description="Inspect public user profile, campus affiliation, and verified marketplace reviews."
-            />
-          }
-        />
+        <Route path="/profile/me" element={<UserProfilePage />} />
+        <Route path="/profile/:id" element={<UserProfilePage />} />
 
         {/* Screen 08: Edit Profile Page */}
-        <Route
-          path="/profile/edit"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-08"
-              title="Edit Profile & Verification"
-              category="Account & Profile"
-              targetPhase="Phase 3: Prompts 8–10"
-              description="Update personal bio, major, graduation year, portfolio links, and upload Student ID documentation."
-            />
-          }
-        />
+        <Route path="/profile/edit" element={<EditProfilePage />} />
 
         {/* Screen 11: Find Tasks Page */}
-        <Route
-          path="/tasks"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-11"
-              title="Find Tasks Marketplace"
-              category="Work Seeker"
-              targetPhase="Phase 5: Prompts 14–17"
-              description="Search, filter by category, budget sliders, remote/on-campus toggle, and urgent deadline filters."
-            />
-          }
-        />
+        <Route path="/tasks" element={<FindTasksPage />} />
 
         {/* Screen 12: Task Details Page */}
-        <Route
-          path="/tasks/:id"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-12"
-              title="Task Briefing & Requirements"
-              category="Work Seeker"
-              targetPhase="Phase 5: Prompts 14–17"
-              description="Full deliverable checklist, budget breakdown, provider reputation, and application entry point."
-            />
-          }
-        />
+        <Route path="/tasks/:id" element={<TaskDetailsPage />} />
 
         {/* Screen 13: Apply for Task Page */}
-        <Route
-          path="/tasks/:id/apply"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-13"
-              title="Submit Task Proposal"
-              category="Work Seeker"
-              targetPhase="Phase 5: Prompts 14–17"
-              description="Submit custom pitch, proposed compensation, and delivery duration estimate."
-            />
-          }
-        />
+        <Route path="/tasks/:id/apply" element={<ApplyTaskPage />} />
 
         {/* Screen 14: My Applications Page */}
-        <Route
-          path="/seeker/applications"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-14"
-              title="My Submitted Applications"
-              category="Work Seeker"
-              targetPhase="Phase 5: Prompts 14–17"
-              description="Track proposal statuses: Pending Review, Shortlisted, Accepted, Declined, or Withdrawn."
-            />
-          }
-        />
+        <Route path="/seeker/applications" element={<MyApplicationsPage />} />
 
         {/* Screen 15: Assigned Tasks Page */}
-        <Route
-          path="/seeker/assigned"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-15"
-              title="Assigned Tasks & Contracts"
-              category="Work Seeker"
-              targetPhase="Phase 5: Prompts 14–17"
-              description="Active contracts board grouped by deadline urgency with direct deliverable submission actions."
-            />
-          }
-        />
+        <Route path="/seeker/assigned" element={<AssignedTasksPage />} />
 
         {/* Screen 16: Submit Work Page */}
-        <Route
-          path="/tasks/:id/submit"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-16"
-              title="Submit Completed Deliverables"
-              category="Work Seeker"
-              targetPhase="Phase 5: Prompts 14–17"
-              description="Multi-file drag-and-drop uploader, external artifact links, revision changelog, and integrity verification."
-            />
-          }
-        />
+        <Route path="/tasks/:id/submit" element={<SubmitWorkPage />} />
 
         {/* Screen 17: Earnings & Payouts Page */}
-        <Route
-          path="/seeker/earnings"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-17"
-              title="Student Earnings & Payouts"
-              category="Work Seeker"
-              targetPhase="Phase 5: Prompts 14–17"
-              description="Double-entry ledger balances (Available, Pending Escrow, Lifetime) and withdrawal requests."
-            />
-          }
-        />
+        <Route path="/seeker/earnings" element={<SeekerEarningsPage />} />
 
         {/* Screen 18: Post a Task Page */}
-        <Route
-          path="/tasks/new"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-18"
-              title="Post a New Task Opportunity"
-              category="Task Provider"
-              targetPhase="Phase 6: Prompts 18–20"
-              description="Multi-step wizard: Basic info, Scope & Skills, Budget & Escrow funding, Preview & Publish."
-            />
-          }
-        />
-        <Route
-          path="/tasks/:id/edit"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-18"
-              title="Edit Task Listing"
-              category="Task Provider"
-              targetPhase="Phase 6: Prompts 18–20"
-              description="Update unassigned task briefing, deliverables, budget, and deadline."
-            />
-          }
-        />
+        <Route path="/tasks/new" element={<PostTaskPage />} />
+        <Route path="/tasks/:id/edit" element={<PostTaskPage />} />
 
         {/* Screen 19: My Posted Tasks Page */}
-        <Route
-          path="/provider/tasks"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-19"
-              title="My Posted Task Listings"
-              category="Task Provider"
-              targetPhase="Phase 6: Prompts 18–20"
-              description="Manage created tasks, status filters (Draft, Open, Assigned, Completed), and candidate counts."
-            />
-          }
-        />
+        <Route path="/provider/tasks" element={<ProviderTasksPage />} />
+
+        {/* Provider Escrow Custody Page */}
+        <Route path="/provider/escrow" element={<ProviderEscrowPage />} />
 
         {/* Screen 20: Applicants Page */}
-        <Route
-          path="/tasks/:id/applicants"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-20"
-              title="Candidate Vetting Pipeline"
-              category="Task Provider"
-              targetPhase="Phase 6: Prompts 18–20"
-              description="Review applicants, inspect proposal pitches, shortlist students, and accept with balance reservation."
-            />
-          }
-        />
+        <Route path="/tasks/:id/applicants" element={<TaskApplicantsPage />} />
 
         {/* Screen 21: Applicant Profile Page */}
-        <Route
-          path="/applicants/:id"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-21"
-              title="Applicant Profile Dossier"
-              category="Task Provider"
-              targetPhase="Phase 6: Prompts 18–20"
-              description="Detailed student credentials, verified campus status, past task ratings, and portfolio."
-            />
-          }
-        />
+        <Route path="/applicants/:id" element={<ApplicantProfilePage />} />
 
         {/* Screen 22: Review Submission Page */}
-        <Route
-          path="/tasks/:id/review-submission"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-22"
-              title="Review Delivered Submission"
-              category="Task Provider"
-              targetPhase="Phase 6: Prompts 18–20"
-              description="Inspect student work files, request structured revisions, or approve deliverables to disburse payment."
-            />
-          }
-        />
+        <Route path="/tasks/:id/review-submission" element={<ReviewSubmissionPage />} />
 
         {/* Screen 23: Notifications Page */}
-        <Route
-          path="/notifications"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-23"
-              title="Platform Notifications Hub"
-              category="Shared Features"
-              targetPhase="Phase 8: Prompts 24–26"
-              description="Real-time and chronological activity alerts for applications, assignments, and payments."
-            />
-          }
-        />
+        <Route path="/notifications" element={<NotificationsPage />} />
 
         {/* Screen 24: Ratings & Reviews Page */}
-        <Route
-          path="/tasks/:id/rate"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-24"
-              title="Submit Mutual Rating & Review"
-              category="Shared Features"
-              targetPhase="Phase 8: Prompts 24–26"
-              description="Double-blind 1–5 star rating evaluating communication, timeliness, and deliverable quality."
-            />
-          }
-        />
+        <Route path="/tasks/:id/rate" element={<RateReviewPage />} />
       </Route>
 
       {/* ==================================================================== */}
@@ -357,67 +157,16 @@ export const AppRoutes: React.FC = () => {
       {/* ==================================================================== */}
       <Route element={<AdminLayout />}>
         {/* Screen 25: Admin Dashboard */}
-        <Route
-          path="/admin"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-25"
-              title="Platform Governance & Telemetry"
-              category="Administration"
-              targetPhase="Phase 7: Prompts 21–23"
-              description="Overview metrics: Active users, GMV, escrow volume under management, and open disputes."
-              returnRoute="/dashboard"
-            />
-          }
-        />
+        <Route path="/admin" element={<AdminDashboardPage />} />
 
         {/* Screen 26: User Management Page */}
-        <Route
-          path="/admin/users"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-26"
-              title="User Directory & Student ID Verification"
-              category="Administration"
-              targetPhase="Phase 7: Prompts 21–23"
-              description="Inspect user accounts, approve/reject student ID verification uploads, and manage suspensions."
-              returnRoute="/admin"
-              returnLabel="Return to Admin Overview"
-            />
-          }
-        />
+        <Route path="/admin/users" element={<AdminUsersPage />} />
 
         {/* Screen 27: Task & Content Moderation Page */}
-        <Route
-          path="/admin/tasks"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-27"
-              title="Task & Taxonomy Moderation"
-              category="Administration"
-              targetPhase="Phase 7: Prompts 21–23"
-              description="Moderate flagged task listings, manage category and skill taxonomies, and configure university domains."
-              returnRoute="/admin"
-              returnLabel="Return to Admin Overview"
-            />
-          }
-        />
+        <Route path="/admin/tasks" element={<AdminTasksPage />} />
 
         {/* Screen 28: Reports & Disputes Resolution Page */}
-        <Route
-          path="/admin/disputes"
-          element={
-            <PlaceholderPage
-              screenId="SCREEN-28"
-              title="Reports & Disputes Arbitration Chamber"
-              category="Administration"
-              targetPhase="Phase 7: Prompts 21–23"
-              description="Arbitrate conflicted assignments with binding payouts, provider refunds, or split ledger disbursements."
-              returnRoute="/admin"
-              returnLabel="Return to Admin Overview"
-            />
-          }
-        />
+        <Route path="/admin/disputes" element={<AdminDisputesPage />} />
       </Route>
 
       {/* ==================================================================== */}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { Sparkles, Menu, X, ArrowRight } from 'lucide-react';
 import { Button, IconButton } from '../components/ui';
+import { Footer } from '../components/layout/Footer';
 
 export const PublicLayout: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -133,29 +134,8 @@ export const PublicLayout: React.FC = () => {
         <Outlet />
       </main>
 
-      {/* Standard Public Footer */}
-      <footer className="border-t border-surface-border bg-white py-8 mt-auto">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-            <div className="flex items-center space-x-2">
-              <span className="font-semibold text-brand-navy">CampusConnect</span>
-              <span>• Student Task Marketplace Platform</span>
-            </div>
-            <div className="flex items-center space-x-6">
-              <Link to="/tasks" className="hover:text-brand-blue">
-                Browse Marketplace
-              </Link>
-              <Link to="/login" className="hover:text-brand-blue">
-                Sign In
-              </Link>
-              <Link to="/admin" className="hover:text-brand-blue">
-                Admin Portal
-              </Link>
-            </div>
-            <p>© {new Date().getFullYear()} CampusConnect. All rights reserved.</p>
-          </div>
-        </div>
-      </footer>
+      {/* Global Responsive Footer */}
+      <Footer variant="light" />
     </div>
   );
 };

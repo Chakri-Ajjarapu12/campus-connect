@@ -6,6 +6,7 @@ export interface PageHeaderProps {
   description?: React.ReactNode;
   breadcrumbs?: BreadcrumbItem[];
   actions?: React.ReactNode;
+  action?: React.ReactNode;
   badge?: React.ReactNode;
   className?: string;
 }
@@ -15,9 +16,11 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   description,
   breadcrumbs,
   actions,
+  action,
   badge,
   className = '',
 }) => {
+  const effectiveActions = actions || action;
   return (
     <div className={`space-y-3 pb-6 border-b border-surface-border mb-6 text-left ${className}`}>
       {breadcrumbs && breadcrumbs.length > 0 && <Breadcrumb items={breadcrumbs} />}
@@ -33,7 +36,9 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
           {description && <p className="text-sm text-slate-500 max-w-2xl">{description}</p>}
         </div>
 
-        {actions && <div className="flex flex-wrap items-center gap-2.5 shrink-0">{actions}</div>}
+        {effectiveActions && (
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">{effectiveActions}</div>
+        )}
       </div>
     </div>
   );

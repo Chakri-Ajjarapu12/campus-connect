@@ -20,6 +20,7 @@ import {
   CheckCircle,
 } from 'lucide-react';
 import { Avatar, Dropdown, IconButton, SearchInput } from '../components/ui';
+import { Footer } from '../components/layout/Footer';
 
 export type UserRoleContext = 'WORK_SEEKER' | 'TASK_PROVIDER';
 
@@ -297,6 +298,9 @@ export const AppLayout: React.FC = () => {
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           <Outlet />
         </main>
+
+        {/* Global Footer */}
+        <Footer variant="light" className="w-full mt-auto" />
       </div>
     </div>
   );

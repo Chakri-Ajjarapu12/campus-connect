@@ -37,7 +37,7 @@ describe('CampusConnect Web Application Shell', () => {
     const brandTitles = screen.getAllByText('CampusConnect');
     expect(brandTitles.length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Student Marketplace')).toBeDefined();
-    expect(screen.getByText('Find Tasks')).toBeDefined();
+    expect(screen.getAllByText('Find Tasks').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Sign In').length).toBeGreaterThanOrEqual(1);
   });
 

@@ -5,6 +5,8 @@ import { Link } from 'react-router-dom';
 export interface BreadcrumbItem {
   label: React.ReactNode;
   href?: string;
+  to?: string;
+  current?: boolean;
   onClick?: () => void;
 }
 
@@ -22,18 +24,20 @@ export const Breadcrumb: React.FC<BreadcrumbProps> = ({ items, className = '' })
       <ol className="flex items-center space-x-1.5 flex-wrap">
         {items.map((item, index) => {
           const isLast = index === items.length - 1;
+          const isCurrent = item.current !== undefined ? item.current : isLast;
+          const targetUrl = item.to || item.href;
 
           return (
             <li key={index} className="flex items-center">
               {index > 0 && <ChevronRight className="h-3.5 w-3.5 mx-1 text-slate-400 shrink-0" />}
 
-              {isLast ? (
+              {isCurrent ? (
                 <span className="font-semibold text-brand-navy" aria-current="page">
                   {item.label}
                 </span>
-              ) : item.href ? (
+              ) : targetUrl ? (
                 <Link
-                  to={item.href}
+                  to={targetUrl}
                   className="hover:text-brand-blue transition-colors duration-150"
                 >
                   {item.label}

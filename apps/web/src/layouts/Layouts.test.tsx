@@ -40,9 +40,10 @@ describe('Application Shell Layouts Suite', () => {
     });
 
     expect(screen.getAllByText('CampusConnect').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('Find Tasks')).toBeDefined();
+    expect(screen.getAllByText('Find Tasks').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Sign In').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Public Home Content')).toBeDefined();
+    expect(screen.getByTestId('global-footer')).toBeDefined();
     expect(screen.getByText(/All rights reserved/i)).toBeDefined();
   });
 
@@ -66,7 +67,7 @@ describe('Application Shell Layouts Suite', () => {
     expect(screen.getByRole('button', { name: 'Register' })).toBeDefined();
   });
 
-  it('AppLayout renders authenticated dashboard shell with sidebar, mode toggle, and topbar', async () => {
+  it('AppLayout renders authenticated dashboard shell with sidebar, mode toggle, topbar, and global footer', async () => {
     await act(async () => {
       render(
         <MemoryRouter initialEntries={['/dashboard/seeker']}>
@@ -85,6 +86,7 @@ describe('Application Shell Layouts Suite', () => {
     expect(screen.getByPlaceholderText('Search tasks, skills, listings...')).toBeDefined();
     expect(screen.getByLabelText('Notifications')).toBeDefined();
     expect(screen.getByText('Seeker View')).toBeDefined();
+    expect(screen.getByTestId('global-footer')).toBeDefined();
   });
 
   it('AppLayout toggles workspace role mode when switcher button is clicked', async () => {
@@ -110,7 +112,7 @@ describe('Application Shell Layouts Suite', () => {
     expect(screen.getByText('Post a Task')).toBeDefined();
   });
 
-  it('AdminLayout renders administrative portal shell and governance navigation', async () => {
+  it('AdminLayout renders administrative portal shell, governance navigation, and dark footer', async () => {
     await act(async () => {
       render(
         <MemoryRouter initialEntries={['/admin']}>
@@ -123,11 +125,14 @@ describe('Application Shell Layouts Suite', () => {
       );
     });
 
-    expect(screen.getByText('Admin Portal')).toBeDefined();
+    expect(screen.getAllByText('Admin Portal').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Platform Governance')).toBeDefined();
     expect(screen.getByText('User Management')).toBeDefined();
     expect(screen.getByText('Task Moderation')).toBeDefined();
     expect(screen.getByText('Reports & Disputes')).toBeDefined();
     expect(screen.getByText('Admin Content')).toBeDefined();
+    const footer = screen.getByTestId('global-footer');
+    expect(footer).toBeDefined();
+    expect(footer.className).toContain('bg-slate-950');
   });
 });

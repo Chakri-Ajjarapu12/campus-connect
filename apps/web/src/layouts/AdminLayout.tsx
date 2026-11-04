@@ -12,6 +12,7 @@ import {
   Activity,
 } from 'lucide-react';
 import { Badge, IconButton } from '../components/ui';
+import { Footer } from '../components/layout/Footer';
 
 export const AdminLayout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -161,6 +162,9 @@ export const AdminLayout: React.FC = () => {
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto text-slate-100">
           <Outlet />
         </main>
+
+        {/* Global Footer */}
+        <Footer variant="dark" className="w-full mt-auto" />
       </div>
     </div>
   );
