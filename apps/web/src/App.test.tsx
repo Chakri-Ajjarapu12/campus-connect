@@ -4,7 +4,6 @@ import App from './App';
 
 describe('CampusConnect Web Application Shell', () => {
   beforeEach(() => {
-    // Mock fetch for health probe
     vi.stubGlobal(
       'fetch',
       vi.fn().mockImplementation(() =>
@@ -30,31 +29,37 @@ describe('CampusConnect Web Application Shell', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders the application header and branding', async () => {
+  it('renders the application branding and navigation header', async () => {
     await act(async () => {
       render(<App />);
     });
 
     const brandTitles = screen.getAllByText('CampusConnect');
     expect(brandTitles.length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByRole('heading', { level: 1, name: 'CampusConnect' })).toBeDefined();
-    expect(screen.getByText('Student Task Marketplace')).toBeDefined();
+    expect(screen.getByText('Student Marketplace')).toBeDefined();
+    expect(screen.getByText('Find Tasks')).toBeDefined();
+    expect(screen.getAllByText('Sign In').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('renders the development environment running message', async () => {
+  it('renders the hero title and design system action buttons', async () => {
     await act(async () => {
       render(<App />);
     });
 
-    expect(screen.getByText('Development environment is running.')).toBeDefined();
+    expect(screen.getByRole('heading', { level: 1, name: /Connect\. Complete\./i })).toBeDefined();
+    expect(screen.getAllByText('Browse Marketplace').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('View Dashboard Shell Demo')).toBeDefined();
   });
 
-  it('displays the environment initialization status box', async () => {
+  it('renders the core feature cards and operational status footer', async () => {
     await act(async () => {
       render(<App />);
     });
 
-    expect(screen.getByText('Environment Initialization')).toBeDefined();
-    expect(screen.getByText('Operational')).toBeDefined();
+    expect(screen.getByText('Verified Student Seekers')).toBeDefined();
+    expect(screen.getByText('Guaranteed Balance Reservations')).toBeDefined();
+    expect(
+      screen.getByText(/Frontend Architecture, Design System Tokens & 28-Screen Routing active/i),
+    ).toBeDefined();
   });
 });

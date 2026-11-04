@@ -1,117 +1,167 @@
-import React, { useState, useEffect } from 'react';
-import { CheckCircle2, Server, Globe, Cpu, Layers } from 'lucide-react';
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Sparkles,
+  ArrowRight,
+  ShieldCheck,
+  CheckCircle2,
+  Briefcase,
+  Users,
+  GraduationCap,
+  Layers,
+} from 'lucide-react';
+import {
+  Button,
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  Badge,
+  SearchInput,
+} from '../components/ui';
 
 export const HomePage: React.FC = () => {
-  const [apiHealth, setApiHealth] = useState<'checking' | 'connected' | 'disconnected'>('checking');
-  const [healthTimestamp, setHealthTimestamp] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
 
-  useEffect(() => {
-    // Attempt health check probe to verify proxy
-    fetch('/api/v1/health')
-      .then((res) => {
-        if (!res.ok) throw new Error('Health probe returned non-200');
-        return res.json();
-      })
-      .then((data) => {
-        if (data.success && data.data?.status === 'healthy') {
-          setApiHealth('connected');
-          setHealthTimestamp(data.data.timestamp);
-        } else {
-          setApiHealth('disconnected');
-        }
-      })
-      .catch(() => {
-        setApiHealth('disconnected');
-      });
-  }, []);
+  const features = [
+    {
+      title: 'Verified Student Seekers',
+      description:
+        'Campus-focused talent verified with institutional credentials for trusted task execution.',
+      icon: <GraduationCap className="h-6 w-6 text-brand-blue" />,
+    },
+    {
+      title: 'Flexible Task Opportunities',
+      description:
+        'From research assistance and tutoring to coding, creative design, and campus errands.',
+      icon: <Briefcase className="h-6 w-6 text-brand-blue" />,
+    },
+    {
+      title: 'Guaranteed Balance Reservations',
+      description:
+        'Transparent double-entry ledger reservations protecting students prior to task kickoff.',
+      icon: <ShieldCheck className="h-6 w-6 text-brand-blue" />,
+    },
+    {
+      title: 'Campus Community Network',
+      description:
+        'Connecting students with faculty, student organizations, university departments, and peers.',
+      icon: <Users className="h-6 w-6 text-brand-blue" />,
+    },
+  ];
 
   return (
-    <div className="flex-1 max-w-5xl mx-auto px-4 py-12 sm:px-6 lg:px-8 flex flex-col justify-center">
-      <div className="text-center space-y-6">
-        <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-brand-royal text-xs font-semibold">
-          <span className="flex h-2 w-2 rounded-full bg-brand-blue animate-pulse" />
-          <span>Prompt 2 Foundation Live</span>
-        </div>
-
-        <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-brand-navy">
-          CampusConnect
-        </h1>
-
-        <p className="text-xl sm:text-2xl font-medium text-brand-royal">Student Task Marketplace</p>
-
-        <p className="max-w-2xl mx-auto text-base text-slate-600">
-          Development environment is running.
-        </p>
-
-        {/* Status card */}
-        <div className="mt-8 max-w-xl mx-auto bg-surface-card border border-surface-border rounded-2xl shadow-sm p-6 text-left">
-          <div className="flex items-center justify-between pb-4 border-b border-surface-border">
-            <div className="flex items-center space-x-3">
-              <div className="h-3 w-3 rounded-full bg-emerald-500" />
-              <h2 className="text-sm font-bold text-brand-navy uppercase tracking-wider">
-                Environment Initialization
-              </h2>
-            </div>
-            <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-              Operational
-            </span>
+    <div className="flex-1 flex flex-col justify-between">
+      {/* Hero Section */}
+      <section className="relative overflow-hidden py-16 sm:py-24 border-b border-surface-border bg-gradient-to-b from-brand-ice/50 via-surface-off to-surface-off">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
+          <div className="inline-flex items-center space-x-2 px-3.5 py-1 rounded-full bg-white border border-blue-200 text-brand-royal text-xs font-semibold shadow-subtle">
+            <Sparkles className="h-3.5 w-3.5 text-brand-sky" />
+            <span>CampusConnect • Student Task Marketplace</span>
+            <Badge variant="brand" size="sm">
+              v1.0 Live
+            </Badge>
           </div>
 
-          <div className="mt-4 space-y-3 text-sm">
-            <div className="flex items-center justify-between text-slate-700">
-              <span className="flex items-center space-x-2">
-                <Globe className="h-4 w-4 text-brand-royal" />
-                <span>Frontend Client:</span>
-              </span>
-              <span className="font-semibold text-brand-navy">React 18 + Vite (Port 5173)</span>
-            </div>
+          <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight text-brand-navy max-w-4xl mx-auto leading-tight">
+            Connect. Complete. <span className="text-brand-blue">Earn on Campus.</span>
+          </h1>
 
-            <div className="flex items-center justify-between text-slate-700">
-              <span className="flex items-center space-x-2">
-                <Server className="h-4 w-4 text-brand-royal" />
-                <span>Backend REST API:</span>
-              </span>
-              <span className="font-semibold text-brand-navy">Express + Node.js (Port 5000)</span>
-            </div>
+          <p className="max-w-2xl mx-auto text-base sm:text-lg text-slate-600 leading-relaxed">
+            The dedicated task marketplace for university campuses. Connecting students looking for
+            flexible earnings with individuals, clubs, faculty, and departments who need tasks
+            completed.
+          </p>
 
-            <div className="flex items-center justify-between text-slate-700">
-              <span className="flex items-center space-x-2">
-                <Layers className="h-4 w-4 text-brand-royal" />
-                <span>Monorepo Tooling:</span>
-              </span>
-              <span className="font-semibold text-brand-navy">
-                NPM Workspaces + TypeScript Strict
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between text-slate-700">
-              <span className="flex items-center space-x-2">
-                <Cpu className="h-4 w-4 text-brand-royal" />
-                <span>API Gateway Probe:</span>
-              </span>
-              <span className="font-semibold">
-                {apiHealth === 'checking' && (
-                  <span className="text-amber-600 font-medium">Checking /api/v1/health...</span>
-                )}
-                {apiHealth === 'connected' && (
-                  <span className="text-emerald-600 font-medium flex items-center space-x-1">
-                    <CheckCircle2 className="h-4 w-4 inline" />
-                    <span>
-                      Connected (
-                      {healthTimestamp ? new Date(healthTimestamp).toLocaleTimeString() : 'Live'})
-                    </span>
-                  </span>
-                )}
-                {apiHealth === 'disconnected' && (
-                  <span className="text-slate-500 font-medium">
-                    Backend Ready (Start with npm run dev)
-                  </span>
-                )}
-              </span>
+          {/* Quick Search Bar visual demonstration */}
+          <div className="max-w-xl mx-auto pt-4">
+            <div className="bg-white p-2 rounded-2xl shadow-card border border-surface-border flex flex-col sm:flex-row gap-2">
+              <SearchInput
+                placeholder="Search tasks (e.g., Python tutoring, lab research, flyer design)..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onClear={() => setSearchQuery('')}
+                className="border-none shadow-none focus-visible:ring-0"
+              />
+              <Link to="/tasks" className="shrink-0">
+                <Button
+                  variant="primary"
+                  size="md"
+                  fullWidth
+                  rightIcon={<ArrowRight className="h-4 w-4" />}
+                >
+                  Search
+                </Button>
+              </Link>
             </div>
           </div>
+
+          {/* Action CTAs */}
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+            <Link to="/tasks">
+              <Button variant="outline" size="md" leftIcon={<Briefcase className="h-4 w-4" />}>
+                Browse Marketplace
+              </Button>
+            </Link>
+            <Link to="/dashboard">
+              <Button variant="secondary" size="md" leftIcon={<Layers className="h-4 w-4" />}>
+                View Dashboard Shell Demo
+              </Button>
+            </Link>
+          </div>
         </div>
-      </div>
+      </section>
+
+      {/* Feature Pillars Grid */}
+      <section className="py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div className="text-center max-w-2xl mx-auto mb-12 space-y-2">
+          <Badge variant="brand" size="md">
+            Core Pillars
+          </Badge>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-brand-navy tracking-tight">
+            Designed for Campus Life
+          </h2>
+          <p className="text-sm text-slate-500">
+            A secure, transparent, and structured environment built for academic schedules and
+            student talent.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 text-left">
+          {features.map((feat, idx) => (
+            <Card key={idx} hoverable className="flex flex-col">
+              <CardHeader className="border-none pb-2">
+                <div className="h-12 w-12 rounded-xl bg-brand-ice flex items-center justify-center mb-4 border border-blue-100">
+                  {feat.icon}
+                </div>
+                <CardTitle className="text-base">{feat.title}</CardTitle>
+              </CardHeader>
+              <CardContent className="pt-0 flex-1">
+                <CardDescription className="text-xs leading-relaxed">
+                  {feat.description}
+                </CardDescription>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </section>
+
+      {/* Development Environment Operational Status Banner */}
+      <section className="py-8 bg-surface-card border-t border-surface-border">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-600">
+          <div className="flex items-center space-x-2">
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+            <span className="font-semibold text-brand-navy">Prompt 3 Complete:</span>
+            <span>Frontend Architecture, Design System Tokens & 28-Screen Routing active.</span>
+          </div>
+          <div className="flex items-center space-x-2">
+            <Link to="/dashboard" className="text-brand-blue hover:underline font-semibold">
+              Enter Authenticated App Layout →
+            </Link>
+          </div>
+        </div>
+      </section>
     </div>
   );
 };
