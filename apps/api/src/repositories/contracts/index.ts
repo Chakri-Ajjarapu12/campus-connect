@@ -8,3 +8,4 @@ export * from './IEscrowRepository';
 export * from './IHealthRepository';
 export * from './IAuthRepository';
 export * from './IMarketplaceRepository';
+export * from './IFinancialRepository';

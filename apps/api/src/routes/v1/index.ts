@@ -5,6 +5,7 @@ import taskRoutes from './tasks.routes';
 import applicationRoutes from './applications.routes';
 import assignmentRoutes from './assignments.routes';
 import submissionRoutes from './submissions.routes';
+import financialRoutes from './financial.routes';
 
 const router = Router();
 
@@ -19,5 +20,8 @@ router.use('/tasks', taskRoutes);
 router.use('/applications', applicationRoutes);
 router.use('/assignments', assignmentRoutes);
 router.use('/submissions', submissionRoutes);
+
+// Financial routes
+router.use('/finance', financialRoutes);
 
 export default router;
