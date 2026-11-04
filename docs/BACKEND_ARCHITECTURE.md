@@ -223,6 +223,10 @@ Both endpoints return structured JSON without disclosing database connection str
    - Stops accepting new HTTP connections via `server.close()`.
    - Disconnects database cleanly via `await prisma.$disconnect()`.
    - Enforces a 10-second safety timeout before forced termination.
+3. **Database Error Safety:**
+   - All database queries are isolated behind repository interfaces (`IHealthRepository`, etc.).
+   - Database errors, connection drops, or authentication errors are caught and converted into operational error responses.
+   - Database connection strings, credentials, and raw SQL error messages are never exposed in API payloads or client responses.
 
 ---
 
@@ -245,7 +249,7 @@ Contracts are defined in `services/contracts/` and `repositories/contracts/` to 
 
 ## 9. How to Add a Future API Module
 
-To introduce a new feature module (e.g. `auth` in Prompt 7):
+To introduce a new feature module (e.g. `auth` in Prompt 8):
 
 1. **Define Service Contract:** Create `services/contracts/IAuthService.ts`.
 2. **Define Repository Contract:** Create `repositories/contracts/IAuthRepository.ts` if specialized queries are needed.

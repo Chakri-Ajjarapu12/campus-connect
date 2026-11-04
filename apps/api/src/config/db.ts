@@ -10,7 +10,12 @@ const config = getEnv();
 export const prisma =
   globalForPrisma.prisma ??
   new PrismaClient({
-    log: config.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
+    log:
+      config.NODE_ENV === 'development'
+        ? ['error', 'warn']
+        : config.NODE_ENV === 'test'
+          ? []
+          : ['error'],
   });
 
 if (config.NODE_ENV !== 'production') {
