@@ -4,16 +4,18 @@ import { MemoryRouter } from 'react-router-dom';
 import { Footer } from './Footer';
 
 describe('Global Footer Component Suite', () => {
-  it('renders brand info, platform links, legal links, and copyright in light variant', () => {
+  it('renders brand info, platform links, legal links, and copyright with new deep navy-blue color scheme', () => {
     render(
       <MemoryRouter>
-        <Footer variant="light" />
+        <Footer />
       </MemoryRouter>,
     );
 
     const footer = screen.getByTestId('global-footer');
     expect(footer).toBeDefined();
-    expect(footer.className).toContain('bg-white');
+    expect(footer.className).toContain('bg-[#142B5C]');
+    expect(footer.className).toContain('border-[#314875]');
+    expect(footer.className).toContain('text-[#FFFFFF]');
 
     expect(screen.getByText('CampusConnect')).toBeDefined();
     expect(screen.getByText('Connecting students with flexible opportunities.')).toBeDefined();
@@ -29,20 +31,21 @@ describe('Global Footer Component Suite', () => {
     expect(screen.getByRole('link', { name: 'Privacy Policy' })).toBeDefined();
     expect(screen.getByRole('link', { name: 'Terms of Service' })).toBeDefined();
     expect(screen.getByRole('link', { name: 'Cookie Policy' })).toBeDefined();
+    expect(screen.getByRole('link', { name: /Admin Portal/i })).toBeDefined();
 
     // Copyright
     expect(screen.getByText(/CampusConnect\. All rights reserved\./i)).toBeDefined();
   });
 
-  it('renders dark styling variant for administrative views', () => {
+  it('renders correctly across layouts with custom className or variant', () => {
     render(
       <MemoryRouter>
-        <Footer variant="dark" />
+        <Footer variant="dark" className="w-full mt-auto" />
       </MemoryRouter>,
     );
 
     const footer = screen.getByTestId('global-footer');
-    expect(footer.className).toContain('bg-slate-950');
-    expect(footer.className).toContain('text-slate-100');
+    expect(footer.className).toContain('bg-[#142B5C]');
+    expect(footer.className).toContain('w-full mt-auto');
   });
 });

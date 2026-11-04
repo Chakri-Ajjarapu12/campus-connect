@@ -133,6 +133,6 @@ describe('Application Shell Layouts Suite', () => {
     expect(screen.getByText('Admin Content')).toBeDefined();
     const footer = screen.getByTestId('global-footer');
     expect(footer).toBeDefined();
-    expect(footer.className).toContain('bg-slate-950');
+    expect(footer.className).toContain('bg-[#142B5C]');
   });
 });
