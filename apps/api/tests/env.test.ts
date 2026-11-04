@@ -2,15 +2,25 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { getEnv, resetEnvForTesting } from '../src/config/env';
 
 describe('Environment Configuration Validation', () => {
-  const originalEnv = process.env;
+  const originalEnv = { ...process.env };
 
   beforeEach(() => {
     resetEnvForTesting();
-    process.env = { ...originalEnv };
+    for (const key of Object.keys(process.env)) {
+      if (!(key in originalEnv)) {
+        delete process.env[key];
+      }
+    }
+    Object.assign(process.env, originalEnv);
   });
 
   afterEach(() => {
-    process.env = originalEnv;
+    for (const key of Object.keys(process.env)) {
+      if (!(key in originalEnv)) {
+        delete process.env[key];
+      }
+    }
+    Object.assign(process.env, originalEnv);
     resetEnvForTesting();
   });
 

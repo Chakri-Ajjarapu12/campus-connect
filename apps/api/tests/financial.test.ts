@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
-import crypto from 'crypto';
+import { randomUUID } from 'crypto';
 import { createApp } from '../src/app';
 import {
   defaultAuthRepository,
@@ -14,6 +14,7 @@ import {
   WebhookProcessingStatus,
   Money,
   AccountType,
+  TaskType,
 } from '@campusconnect/shared';
 import { signAccessToken } from '../src/utils/crypto';
 import {
@@ -42,10 +43,11 @@ describe('Financial Architecture & Payment Preparation Suite (Prompt 10)', () =>
       providerId: params.providerId,
       categoryId: 'cat-tutoring-01',
       title: params.title || 'Calculus Tutoring Session',
-      slug: `test-task-${crypto.randomUUID()}`,
+      slug: `test-task-${randomUUID()}`,
       description: 'Provide 2 hours of calculus exam preparation assistance.',
       budget: params.budget,
       deadline: new Date(Date.now() + 86400000 * 7).toISOString(),
+      taskType: TaskType.REMOTE,
     });
 
     const appEntity = await defaultMarketplaceRepository.createApplication({
@@ -641,7 +643,9 @@ describe('Financial Architecture & Payment Preparation Suite (Prompt 10)', () =>
             amount: 50,
             currency: 'USD',
             payoutMethod: 'DIRECT_DEPOSIT',
-            destinationDetails: {},
+            destinationDetails: {
+              method: 'DIRECT_DEPOSIT',
+            },
             idempotencyKey: 'k1',
           }),
         ).rejects.toThrow(ServiceUnavailableError);
