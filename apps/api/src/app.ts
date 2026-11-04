@@ -1,54 +1,50 @@
 import express, { Express } from 'express';
-import cors from 'cors';
-import helmet from 'helmet';
-import { requestLogger } from './middleware/requestLogger';
-import { errorHandler } from './middleware/errorHandler';
-import healthRoutes from './routes/health.routes';
-import { NotFoundError } from './utils/errors';
+import {
+  requestId,
+  requestLogger,
+  errorHandler,
+  apiRateLimiter,
+  createSecurityHeaders,
+  createCorsMiddleware,
+} from './middleware';
+import apiRoutes from './routes';
+import healthRoutes from './routes/v1/health.routes';
+import { NotFoundError } from './errors';
 
 export function createApp(): Express {
   const app = express();
 
-  // Security headers
-  app.use(helmet());
+  // 1. Correlation ID tracking (must run first to stamp every request)
+  app.use(requestId);
 
-  // CORS Configuration
-  const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
-    .split(',')
-    .map((origin) => origin.trim());
+  // 2. Security HTTP headers
+  app.use(createSecurityHeaders());
 
-  app.use(
-    cors({
-      origin: (origin, callback) => {
-        // Allow requests with no origin (like mobile apps, curl, or tests)
-        if (!origin || allowedOrigins.includes(origin)) {
-          callback(null, true);
-        } else {
-          callback(new Error(`Origin ${origin} not allowed by CORS policy`));
-        }
-      },
-      credentials: true,
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'x-request-id', 'idempotency-key'],
-    }),
-  );
+  // 3. Environment-aware CORS configuration
+  app.use(createCorsMiddleware());
 
-  // Request correlation and structured logging
+  // 4. Rate Limiting for public endpoints
+  app.use(apiRateLimiter);
+
+  // 5. Request structured logging and latency measurement
   app.use(requestLogger);
 
-  // Request parsing
+  // 6. Request body parsing
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-  // API v1 Routes
-  app.use('/api/v1', healthRoutes);
+  // 7. Root-level operational probes (for Kubernetes, ALB, container orchestrators)
+  app.use('/', healthRoutes);
 
-  // Catch-all 404 for undefined routes
+  // 8. Versioned API Routes (/api/v1)
+  app.use('/api', apiRoutes);
+
+  // 9. Catch-all 404 handler for undefined routes
   app.use((req, _res, next) => {
     next(new NotFoundError(`Endpoint ${req.method} ${req.originalUrl} does not exist`));
   });
 
-  // Centralized Error Handler
+  // 10. Centralized Error Handler (must be registered last)
   app.use(errorHandler);
 
   return app;
