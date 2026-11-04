@@ -61,11 +61,6 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const handleQuickLogin = (demoEmail: string, demoPass: string) => {
-    setEmail(demoEmail);
-    setPassword(demoPass);
-  };
-
   return (
     <div className="flex-1 flex items-center justify-center p-4 sm:p-6 lg:p-8 bg-surface-off">
       <div className="w-full max-w-md space-y-6 text-left">
@@ -152,38 +147,6 @@ export const LoginPage: React.FC = () => {
                 Sign In
               </Button>
             </form>
-
-            {/* Demo Quick Sign-in helpers */}
-            <div className="pt-4 border-t border-surface-border space-y-2">
-              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider text-center">
-                Development Credentials Auto-fill
-              </p>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleQuickLogin('student@stanford.edu', 'StudentSecure123!')}
-                  className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-medium text-slate-700 transition-colors cursor-pointer text-center"
-                >
-                  Seeker Demo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleQuickLogin('faculty@stanford.edu', 'FacultySecure123!')}
-                  className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-medium text-slate-700 transition-colors cursor-pointer text-center"
-                >
-                  Provider Demo
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleQuickLogin('admin@campusconnect.internal', 'AdminMaster999!')
-                  }
-                  className="py-1.5 px-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-[11px] font-medium text-rose-700 transition-colors cursor-pointer text-center"
-                >
-                  Admin Demo
-                </button>
-              </div>
-            </div>
           </CardContent>
         </Card>
 

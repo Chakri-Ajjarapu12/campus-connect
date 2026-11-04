@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app';
-import { defaultAuthRepository } from '../src/repositories/implementations/PrismaAuthRepository';
+import { defaultAuthRepository } from '../src/repositories';
 import { UserRole } from '@campusconnect/shared';
 
 describe('Auth Login & Logout Suite (Prompt 8)', () => {

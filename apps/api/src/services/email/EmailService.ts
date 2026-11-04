@@ -25,6 +25,7 @@ export class DevelopmentEmailAdapter implements IEmailService {
   }
 
   async sendVerificationEmail(to: string, token: string): Promise<void> {
+    const isProduction = process.env.NODE_ENV === 'production';
     const link = `${this.webBaseUrl}/verify-email/${token}`;
     const record: SentEmailRecord = {
       to,
@@ -37,13 +38,22 @@ export class DevelopmentEmailAdapter implements IEmailService {
 
     this.sentEmails.push(record);
 
-    logger.info(
-      `[DEV-EMAIL-ADAPTER] Verification email queued for ${to}. Activation link: ${link}`,
-      { recipient: to, token: '[REDACTED]' },
-    );
+    // Security fix: never log tokens or complete links in production
+    if (isProduction) {
+      logger.info(`[EmailService] Verification email queued for ${to}`, {
+        recipient: to,
+        type: 'VERIFICATION',
+      });
+    } else {
+      logger.info(
+        `[DEV-EMAIL-ADAPTER] Verification email queued for ${to}. Activation link: ${link}`,
+        { recipient: to, token: '[REDACTED]' },
+      );
+    }
   }
 
   async sendPasswordResetEmail(to: string, token: string): Promise<void> {
+    const isProduction = process.env.NODE_ENV === 'production';
     const link = `${this.webBaseUrl}/reset-password/${token}`;
     const record: SentEmailRecord = {
       to,
@@ -56,10 +66,18 @@ export class DevelopmentEmailAdapter implements IEmailService {
 
     this.sentEmails.push(record);
 
-    logger.info(`[DEV-EMAIL-ADAPTER] Password reset email queued for ${to}. Reset link: ${link}`, {
-      recipient: to,
-      token: '[REDACTED]',
-    });
+    // Security fix: never log tokens or complete links in production
+    if (isProduction) {
+      logger.info(`[EmailService] Password reset email queued for ${to}`, {
+        recipient: to,
+        type: 'PASSWORD_RESET',
+      });
+    } else {
+      logger.info(
+        `[DEV-EMAIL-ADAPTER] Password reset email queued for ${to}. Reset link: ${link}`,
+        { recipient: to, token: '[REDACTED]' },
+      );
+    }
   }
 
   getSentEmails(): SentEmailRecord[] {

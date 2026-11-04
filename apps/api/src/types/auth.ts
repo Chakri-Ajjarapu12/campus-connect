@@ -15,6 +15,7 @@ export interface UserEntityWithRoles {
   status: string;
   isEmailVerified: boolean;
   emailVerificationToken?: string | null;
+  emailVerificationExpiresAt?: Date | null;
   passwordResetToken?: string | null;
   passwordResetExpiresAt?: Date | null;
   lastLoginAt?: Date | null;

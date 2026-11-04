@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import express, { Express } from 'express';
 import { createApp } from '../src/app';
-import { defaultAuthRepository } from '../src/repositories/implementations/PrismaAuthRepository';
+import { defaultAuthRepository } from '../src/repositories';
 import { requireAuth, requireRole } from '../src/middleware/authenticate';
 import { errorHandler } from '../src/middleware/errorHandler';
 import { UserRole } from '@campusconnect/shared';

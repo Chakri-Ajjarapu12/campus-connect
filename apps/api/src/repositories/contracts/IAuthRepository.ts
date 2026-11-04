@@ -28,7 +28,7 @@ export interface IAuthRepository {
   revokeRefreshToken(id: string): Promise<void>;
   revokeTokenFamily(familyId: string): Promise<void>;
   revokeAllUserRefreshTokens(userId: string): Promise<void>;
-  setEmailVerificationToken(userId: string, tokenHash: string): Promise<void>;
+  setEmailVerificationToken(userId: string, tokenHash: string, expiresAt?: Date): Promise<void>;
   findUserByVerificationToken(tokenHash: string): Promise<UserEntityWithRoles | null>;
   markEmailAsVerified(userId: string): Promise<void>;
   setPasswordResetToken(userId: string, tokenHash: string, expiresAt: Date): Promise<void>;

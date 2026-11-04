@@ -5,3 +5,4 @@ export * from './rateLimiter';
 export * from './security';
 export * from './errorHandler';
 export * from './authenticate';
+export * from './validateOrigin';

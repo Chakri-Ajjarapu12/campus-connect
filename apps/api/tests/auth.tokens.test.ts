@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app';
-import { defaultAuthRepository } from '../src/repositories/implementations/PrismaAuthRepository';
+import { defaultAuthRepository } from '../src/repositories';
 import { verifyAccessToken } from '../src/utils/crypto';
 
 describe('Auth Tokens & Session Management Suite (Prompt 8)', () => {

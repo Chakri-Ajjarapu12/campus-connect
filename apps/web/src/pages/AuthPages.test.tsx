@@ -118,7 +118,7 @@ describe('Frontend Authentication Pages Suite', () => {
   });
 
   describe('LoginPage Component', () => {
-    it('renders login fields and autofill triggers', () => {
+    it('renders clean authentication inputs without hardcoded credentials or demo passwords', () => {
       render(
         <MemoryRouter>
           <AuthProvider skipAutoRefresh={true}>
@@ -130,12 +130,15 @@ describe('Frontend Authentication Pages Suite', () => {
       expect(screen.getByPlaceholderText('you@university.edu')).toBeDefined();
       expect(screen.getByPlaceholderText('••••••••••••')).toBeDefined();
       expect(screen.getByRole('button', { name: /Sign In/i })).toBeDefined();
-      expect(screen.getByText('Seeker Demo')).toBeDefined();
-      expect(screen.getByText('Provider Demo')).toBeDefined();
-      expect(screen.getByText('Admin Demo')).toBeDefined();
+
+      // Security check: ensure no hardcoded demo accounts or passwords are exposed in the DOM
+      expect(screen.queryByText('Seeker Demo')).toBeNull();
+      expect(screen.queryByText('Provider Demo')).toBeNull();
+      expect(screen.queryByText('Admin Demo')).toBeNull();
+      expect(screen.queryByText(/Development Credentials/i)).toBeNull();
     });
 
-    it('populates credentials when quick login helper is clicked', () => {
+    it('handles user input and toggles password visibility', () => {
       render(
         <MemoryRouter>
           <AuthProvider skipAutoRefresh={true}>
@@ -144,11 +147,19 @@ describe('Frontend Authentication Pages Suite', () => {
         </MemoryRouter>,
       );
 
-      fireEvent.click(screen.getByText('Seeker Demo'));
+      const emailInput = screen.getByPlaceholderText('you@university.edu') as HTMLInputElement;
+      const passwordInput = screen.getByPlaceholderText('••••••••••••') as HTMLInputElement;
 
-      expect((screen.getByPlaceholderText('you@university.edu') as HTMLInputElement).value).toBe(
-        'student@stanford.edu',
-      );
+      fireEvent.change(emailInput, { target: { value: 'student@stanford.edu' } });
+      fireEvent.change(passwordInput, { target: { value: 'UserSecretPass123!' } });
+
+      expect(emailInput.value).toBe('student@stanford.edu');
+      expect(passwordInput.value).toBe('UserSecretPass123!');
+      expect(passwordInput.type).toBe('password');
+
+      const toggleButton = screen.getByRole('button', { name: /Show password/i });
+      fireEvent.click(toggleButton);
+      expect(passwordInput.type).toBe('text');
     });
 
     it('displays error alert on invalid credentials', async () => {

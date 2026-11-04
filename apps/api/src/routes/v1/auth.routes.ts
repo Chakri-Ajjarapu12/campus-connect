@@ -12,6 +12,7 @@ import {
 import { validateRequest } from '../../middleware/validateRequest';
 import { requireAuth } from '../../middleware/authenticate';
 import { authRateLimiter } from '../../middleware/rateLimiter';
+import { validateOrigin } from '../../middleware/validateOrigin';
 
 const router = Router();
 
@@ -28,8 +29,8 @@ router.post(
   validateRequest({ body: loginSchema }),
   defaultAuthController.login,
 );
-router.post('/refresh', defaultAuthController.refreshToken);
-router.post('/logout', defaultAuthController.logout);
+router.post('/refresh', validateOrigin, defaultAuthController.refreshToken);
+router.post('/logout', validateOrigin, defaultAuthController.logout);
 
 // Email verification endpoints
 router.post(

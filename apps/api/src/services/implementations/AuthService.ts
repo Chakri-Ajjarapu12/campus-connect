@@ -1,7 +1,7 @@
 import { RegisterDTO, LoginDTO, AuthUserDTO, UserRole } from '@campusconnect/shared';
 import { IAuthService, AuthSessionResult, RefreshSessionResult } from '../contracts/IAuthService';
 import { IAuthRepository } from '../../repositories/contracts/IAuthRepository';
-import { defaultAuthRepository } from '../../repositories/implementations/PrismaAuthRepository';
+import { resolveAuthRepository } from '../../repositories';
 import { IEmailService, defaultEmailService } from '../email/EmailService';
 import {
   hashPassword,
@@ -27,7 +27,7 @@ export class AuthService implements IAuthService {
   private readonly emailService: IEmailService;
 
   constructor(
-    authRepo: IAuthRepository = defaultAuthRepository,
+    authRepo: IAuthRepository = resolveAuthRepository(),
     emailService: IEmailService = defaultEmailService,
   ) {
     this.authRepo = authRepo;
@@ -98,10 +98,15 @@ export class AuthService implements IAuthService {
       initialRole: assignedRole,
     });
 
-    // 7. Generate email verification token & hash for DB storage
+    // 7. Generate email verification token & hash for DB storage (24-hour expiration)
     const verificationToken = generateSecureToken(32);
     const verificationTokenHash = hashToken(verificationToken);
-    await this.authRepo.setEmailVerificationToken(user.id, verificationTokenHash);
+    const verificationExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await this.authRepo.setEmailVerificationToken(
+      user.id,
+      verificationTokenHash,
+      verificationExpiresAt,
+    );
 
     // 8. Dispatch development verification email
     await this.emailService.sendVerificationEmail(user.email, verificationToken);
@@ -295,6 +300,21 @@ export class AuthService implements IAuthService {
 
     await this.authRepo.markEmailAsVerified(user.id);
 
+    // Security check: ensure email verification does not accidentally reactivate suspended or deactivated accounts
+    if (user.status === 'SUSPENDED') {
+      return {
+        success: true,
+        message: 'Email address has been verified. Note: This account remains suspended.',
+      };
+    }
+
+    if (user.status === 'DEACTIVATED') {
+      return {
+        success: true,
+        message: 'Email address has been verified. Note: This account remains deactivated.',
+      };
+    }
+
     return {
       success: true,
       message: 'Email address has been successfully verified.',
@@ -307,7 +327,8 @@ export class AuthService implements IAuthService {
     if (user && !user.isEmailVerified) {
       const verificationToken = generateSecureToken(32);
       const tokenHash = hashToken(verificationToken);
-      await this.authRepo.setEmailVerificationToken(user.id, tokenHash);
+      const verificationExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      await this.authRepo.setEmailVerificationToken(user.id, tokenHash, verificationExpiresAt);
       await this.emailService.sendVerificationEmail(user.email, verificationToken);
     }
 
