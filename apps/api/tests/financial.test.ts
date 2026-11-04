@@ -13,12 +13,14 @@ import {
   PayoutStatus,
   WebhookProcessingStatus,
   Money,
+  AccountType,
 } from '@campusconnect/shared';
 import { signAccessToken } from '../src/utils/crypto';
 import {
   resolvePaymentProvider,
   DisabledPaymentProvider,
   MockPaymentProvider,
+  defaultMockPaymentProvider,
 } from '../src/services/payment';
 import { ServiceUnavailableError } from '../src/errors/AppError';
 
@@ -651,7 +653,7 @@ describe('Financial Architecture & Payment Preparation Suite (Prompt 10)', () =>
     it('rejects test signature header in non-test environment', () => {
       const originalEnv = process.env.NODE_ENV;
       try {
-        process.env.NODE_ENV = 'production';
+        process.env.NODE_ENV = 'development';
         const mockProvider = new MockPaymentProvider('secret');
         const isValid = mockProvider.verifyWebhookSignature('payload', 'valid-mock-signature');
         expect(isValid).toBe(false);
@@ -682,6 +684,146 @@ describe('Financial Architecture & Payment Preparation Suite (Prompt 10)', () =>
       expect(recon.imbalanceAmount).toBe(0);
       expect(recon.walletAudit.walletsWithNegativeBalance).toBe(0);
       expect(recon.walletAudit.discrepancies.length).toBe(0);
+    });
+  });
+
+  describe('6. Production Mock Provider Protection & Persistent Currency Safeguards (Final Financial Corrections)', () => {
+    it('strictly forbids MockPaymentProvider in production even if ALLOW_MOCK_PAYMENTS=true', () => {
+      const originalEnv = process.env.NODE_ENV;
+      const originalAllowMock = process.env.ALLOW_MOCK_PAYMENTS;
+      try {
+        process.env.NODE_ENV = 'production';
+        process.env.ALLOW_MOCK_PAYMENTS = 'true';
+
+        // 1. resolvePaymentProvider() must return DisabledPaymentProvider in production
+        const provider = resolvePaymentProvider();
+        expect(provider).toBeInstanceOf(DisabledPaymentProvider);
+
+        // 2. new MockPaymentProvider() must throw an error in production
+        expect(() => new MockPaymentProvider('test-secret')).toThrow(
+          '[PAYMENT_SECURITY] MockPaymentProvider is strictly forbidden in production environment.',
+        );
+
+        // 3. Accessing defaultMockPaymentProvider methods must throw in production
+        expect(() => defaultMockPaymentProvider.verifyWebhookSignature('payload', 'sig')).toThrow(
+          '[PAYMENT_SECURITY] MockPaymentProvider is strictly forbidden in production environment.',
+        );
+      } finally {
+        process.env.NODE_ENV = originalEnv;
+        process.env.ALLOW_MOCK_PAYMENTS = originalAllowMock;
+      }
+    });
+
+    it('returns DisabledPaymentProvider in production when ALLOW_MOCK_PAYMENTS=false', () => {
+      const originalEnv = process.env.NODE_ENV;
+      const originalAllowMock = process.env.ALLOW_MOCK_PAYMENTS;
+      try {
+        process.env.NODE_ENV = 'production';
+        process.env.ALLOW_MOCK_PAYMENTS = 'false';
+
+        const provider = resolvePaymentProvider();
+        expect(provider).toBeInstanceOf(DisabledPaymentProvider);
+
+        expect(() => new MockPaymentProvider()).toThrow(
+          '[PAYMENT_SECURITY] MockPaymentProvider is strictly forbidden in production environment.',
+        );
+      } finally {
+        process.env.NODE_ENV = originalEnv;
+        process.env.ALLOW_MOCK_PAYMENTS = originalAllowMock;
+      }
+    });
+
+    it('resolves MockPaymentProvider only in explicitly enabled non-production development', () => {
+      const originalEnv = process.env.NODE_ENV;
+      const originalAllowMock = process.env.ALLOW_MOCK_PAYMENTS;
+      try {
+        // In development without ALLOW_MOCK_PAYMENTS -> Disabled
+        process.env.NODE_ENV = 'development';
+        delete process.env.ALLOW_MOCK_PAYMENTS;
+        expect(resolvePaymentProvider()).toBeInstanceOf(DisabledPaymentProvider);
+
+        // In development with ALLOW_MOCK_PAYMENTS=false -> Disabled
+        process.env.ALLOW_MOCK_PAYMENTS = 'false';
+        expect(resolvePaymentProvider()).toBeInstanceOf(DisabledPaymentProvider);
+
+        // In development with ALLOW_MOCK_PAYMENTS=true -> Mock enabled
+        process.env.ALLOW_MOCK_PAYMENTS = 'true';
+        expect(resolvePaymentProvider()).toBeInstanceOf(MockPaymentProvider);
+      } finally {
+        process.env.NODE_ENV = originalEnv;
+        process.env.ALLOW_MOCK_PAYMENTS = originalAllowMock;
+      }
+    });
+
+    it('explicitly stores and validates persistent currency on all financial records', async () => {
+      // 1. Verify Wallet currency
+      const wallet = await defaultFinancialRepository.getOrCreateWallet(seekerId);
+      expect(wallet.currency).toBe('USD');
+
+      // 2. Verify Ledger Account currency
+      const userAccount = await defaultFinancialRepository.getUserAccount(seekerId);
+      expect(userAccount.currency).toBe('USD');
+
+      const sysAccount = await defaultFinancialRepository.getOrCreateSystemAccount(
+        'ESCROW_CUSTODY',
+        'Escrow Custody Account',
+        AccountType.ASSET,
+      );
+      expect(sysAccount.currency).toBe('USD');
+
+      // 3. Verify Escrow Holding currency
+      const { task } = await createTestTaskWithAssignment({
+        providerId,
+        seekerId,
+        budget: 150.0,
+      });
+
+      const reserveRes = await request(app)
+        .post('/api/v1/finance/escrow/reserve')
+        .set('Authorization', `Bearer ${providerToken}`)
+        .send({ taskId: task.id, amount: 150.0 });
+
+      expect(reserveRes.status).toBe(201);
+      expect(reserveRes.body.data.currency).toBe('USD');
+
+      // 4. Verify Journal Entry and Ledger Entries currency
+      const journals = await defaultFinancialRepository.listJournalEntries(1);
+      expect(journals.length).toBeGreaterThan(0);
+      expect(journals[0].currency).toBe('USD');
+      for (const line of journals[0].lines) {
+        expect(line.currency).toBe('USD');
+      }
+
+      // 5. Release Escrow and verify Payout currency
+      const releaseRes = await request(app)
+        .post('/api/v1/finance/escrow/release')
+        .set('Authorization', `Bearer ${providerToken}`)
+        .send({ taskId: task.id });
+
+      expect(releaseRes.status).toBe(200);
+
+      const payoutRes = await request(app)
+        .post('/api/v1/finance/payouts')
+        .set('Authorization', `Bearer ${seekerToken}`)
+        .send({
+          amount: 50.0,
+          payoutMethod: 'DIRECT_DEPOSIT',
+          destinationDetails: { method: 'DIRECT_DEPOSIT', bankName: 'Chase', accountLast4: '9988' },
+        });
+
+      expect(payoutRes.status).toBe(201);
+      expect(payoutRes.body.data.currency).toBe('USD');
+
+      // 6. Transaction History currency
+      const txHistory = await defaultFinancialRepository.listUserTransactionHistory(seekerId);
+      expect(txHistory.length).toBeGreaterThan(0);
+      for (const item of txHistory) {
+        expect(item.currency).toBe('USD');
+      }
+
+      // 7. Wallet balance reconciliation integrity with currency
+      const recon = await defaultFinancialRepository.reconcileWalletBalances(seekerId);
+      expect(recon.difference).toBe(0);
     });
   });
 });

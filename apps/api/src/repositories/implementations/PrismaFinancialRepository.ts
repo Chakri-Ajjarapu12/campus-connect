@@ -59,7 +59,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
       availableBalance: Number(w.availableBalance),
       pendingBalance: Number(w.pendingBalance),
       lifetimeEarnings: Number(w.lifetimeEarnings),
-      currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
+      currency: w.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY,
       updatedAt: w.updatedAt.toISOString(),
     };
   }
@@ -72,7 +72,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
       type: a.type as AccountType,
       userId: a.userId || null,
       isSystem: a.isSystem,
-      currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
+      currency: a.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY,
       createdAt: a.createdAt.toISOString(),
     };
   }
@@ -85,7 +85,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
       relatedTaskId: j.relatedTaskId || null,
       idempotencyKey: j.idempotencyKey,
       description: j.description,
-      currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
+      currency: j.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY,
       createdAt: j.createdAt.toISOString(),
       lines: (j.lines || []).map((l: any) => ({
         id: l.id,
@@ -95,7 +95,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
         accountName: l.account?.accountName || '',
         direction: l.direction as LedgerDirection,
         amount: Number(l.amount),
-        currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
+        currency: l.currency || j.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY,
         createdAt: l.createdAt.toISOString(),
       })),
     };
@@ -115,7 +115,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
       platformFee: Number(e.platformFee),
       netAmount: Number(e.netAmount),
       status: e.status as EscrowStatus,
-      currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
+      currency: e.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY,
       reservedAt: e.reservedAt.toISOString(),
       releasedAt: e.releasedAt ? e.releasedAt.toISOString() : null,
     };
@@ -126,7 +126,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
       id: p.id,
       userId: p.userId,
       amount: Number(p.amount),
-      currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
+      currency: p.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY,
       payoutMethod: p.payoutMethod,
       destinationDetails: p.destinationDetails as any,
       status: p.status as PayoutStatus,
@@ -153,6 +153,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
             availableBalance: new Prisma.Decimal(0.0),
             pendingBalance: new Prisma.Decimal(0.0),
             lifetimeEarnings: new Prisma.Decimal(0.0),
+            currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
           },
         });
         // Also ensure user liability ledger account exists
@@ -247,6 +248,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
             accountName: name,
             type,
             isSystem: true,
+            currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
           },
         });
       }
@@ -268,6 +270,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
             type: AccountType.LIABILITY,
             userId,
             isSystem: false,
+            currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
           },
         });
       }
@@ -353,12 +356,14 @@ export class PrismaFinancialRepository implements IFinancialRepository {
             relatedTaskId: input.relatedTaskId,
             idempotencyKey: input.idempotencyKey,
             description: input.description,
+            currency,
             lines: {
               create: input.lines.map((l) => ({
                 accountId: accountMap.get(l.accountCode)!,
                 direction:
                   l.direction as unknown as import('@prisma/client').$Enums.LedgerDirection,
                 amount: new Prisma.Decimal(Money.fromNumber(l.amount, currency).toFixed(2)),
+                currency,
               })),
             },
           },
@@ -439,7 +444,8 @@ export class PrismaFinancialRepository implements IFinancialRepository {
         description: entry.journalEntry.description,
         direction: entry.direction as LedgerDirection,
         amount: Number(entry.amount),
-        currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
+        currency:
+          entry.currency || entry.journalEntry.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY,
         relatedTaskId: entry.journalEntry.relatedTaskId,
         createdAt: entry.createdAt.toISOString(),
       }));
@@ -457,6 +463,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
       const existing = await this.findEscrowHoldingByTaskId(data.taskId);
       if (existing) return existing;
 
+      const currency = (data.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase();
       const created = await this.db.escrowHolding.create({
         data: {
           taskId: data.taskId,
@@ -465,6 +472,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
           grossAmount: new Prisma.Decimal(Money.fromNumber(data.grossAmount).toFixed(2)),
           platformFee: new Prisma.Decimal(Money.fromNumber(data.platformFee).toFixed(2)),
           netAmount: new Prisma.Decimal(Money.fromNumber(data.netAmount).toFixed(2)),
+          currency,
           status: data.status || EscrowStatus.RESERVED,
         },
         include: {
@@ -549,10 +557,12 @@ export class PrismaFinancialRepository implements IFinancialRepository {
       const existing = await this.findPayoutByIdempotencyKey(data.idempotencyKey);
       if (existing) return existing;
 
+      const currency = (data.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase();
       const payout = await this.db.payout.create({
         data: {
           userId: data.userId,
           amount: new Prisma.Decimal(Money.fromNumber(data.amount).toFixed(2)),
+          currency,
           payoutMethod: data.payoutMethod,
           destinationDetails: data.destinationDetails as unknown as Prisma.InputJsonValue,
           idempotencyKey: data.idempotencyKey,
@@ -730,13 +740,28 @@ export class PrismaFinancialRepository implements IFinancialRepository {
         };
       }
 
+      if (wallet.currency.toUpperCase() !== account.currency.toUpperCase()) {
+        throw new AppError(
+          400,
+          `Wallet currency (${wallet.currency}) does not match ledger account currency (${account.currency})`,
+          'CURRENCY_MISMATCH',
+        );
+      }
+
       const entries = await this.db.ledgerEntry.findMany({
         where: { accountId: account.id },
       });
 
-      let netLiability = Money.zero();
+      let netLiability = Money.zero(account.currency);
       for (const entry of entries) {
-        const amt = Money.fromNumber(Number(entry.amount));
+        if (entry.currency && entry.currency.toUpperCase() !== account.currency.toUpperCase()) {
+          throw new AppError(
+            400,
+            `Ledger entry currency (${entry.currency}) does not match account currency (${account.currency})`,
+            'CURRENCY_MISMATCH',
+          );
+        }
+        const amt = Money.fromNumber(Number(entry.amount), account.currency);
         if (entry.direction === LedgerDirection.CREDIT) {
           netLiability = netLiability.add(amt);
         } else {
@@ -744,7 +769,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
         }
       }
 
-      const recorded = Money.fromNumber(wallet.availableBalance);
+      const recorded = Money.fromNumber(wallet.availableBalance, wallet.currency);
       const diff = recorded.subtract(netLiability);
 
       return {
@@ -855,6 +880,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
           accountName: name,
           type: type as unknown as import('@prisma/client').$Enums.AccountType,
           isSystem: true,
+          currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
         },
       });
     }
@@ -872,6 +898,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
           type: AccountType.LIABILITY as unknown as import('@prisma/client').$Enums.AccountType,
           userId,
           isSystem: false,
+          currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
         },
       });
     }
@@ -887,6 +914,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
           availableBalance: new Prisma.Decimal('0.00'),
           pendingBalance: new Prisma.Decimal('0.00'),
           lifetimeEarnings: new Prisma.Decimal('0.00'),
+          currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
         },
       });
     }
@@ -929,11 +957,13 @@ export class PrismaFinancialRepository implements IFinancialRepository {
         relatedTaskId: input.relatedTaskId,
         idempotencyKey: input.idempotencyKey,
         description: input.description,
+        currency,
         lines: {
           create: input.lines.map((l) => ({
             accountId: accountMap.get(l.accountCode)!,
             direction: l.direction as unknown as import('@prisma/client').$Enums.LedgerDirection,
             amount: new Prisma.Decimal(Money.fromNumber(l.amount, currency).toFixed(2)),
+            currency,
           })),
         },
       },
@@ -952,6 +982,15 @@ export class PrismaFinancialRepository implements IFinancialRepository {
   async atomicReserveEscrow(input: AtomicReserveEscrowInput): Promise<EscrowHoldingDTO> {
     try {
       return await this.db.$transaction(async (tx) => {
+        const currency = (input.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase();
+        if (currency !== FINANCIAL_CONFIG.DEFAULT_CURRENCY) {
+          throw new AppError(
+            400,
+            `Unsupported currency: ${currency}. Single-currency baseline is ${FINANCIAL_CONFIG.DEFAULT_CURRENCY}.`,
+            'CURRENCY_MISMATCH',
+          );
+        }
+
         const existingHolding = await tx.escrowHolding.findUnique({
           where: { taskId: input.taskId },
           include: { task: true, seeker: { include: { profile: true } } },
@@ -984,6 +1023,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
               grossAmount: new Prisma.Decimal(Money.fromNumber(input.grossAmount).toFixed(2)),
               platformFee: new Prisma.Decimal(Money.fromNumber(input.platformFee).toFixed(2)),
               netAmount: new Prisma.Decimal(Money.fromNumber(input.netAmount).toFixed(2)),
+              currency,
               status: EscrowStatus.RESERVED,
             },
             include: { task: true, seeker: { include: { profile: true } } },
@@ -997,6 +1037,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
               grossAmount: new Prisma.Decimal(Money.fromNumber(input.grossAmount).toFixed(2)),
               platformFee: new Prisma.Decimal(Money.fromNumber(input.platformFee).toFixed(2)),
               netAmount: new Prisma.Decimal(Money.fromNumber(input.netAmount).toFixed(2)),
+              currency,
               status: EscrowStatus.RESERVED,
             },
             include: { task: true, seeker: { include: { profile: true } } },
@@ -1053,10 +1094,22 @@ export class PrismaFinancialRepository implements IFinancialRepository {
             'INVALID_ESCROW_STATUS',
           );
         }
-        if (input.currency.toUpperCase() !== FINANCIAL_CONFIG.DEFAULT_CURRENCY.toUpperCase()) {
+        const releaseCurrency = (input.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase();
+        if (
+          (holding.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase() !== releaseCurrency
+        ) {
           throw new AppError(
             400,
-            `Currency mismatch: holding is in ${FINANCIAL_CONFIG.DEFAULT_CURRENCY}, requested release in ${input.currency}`,
+            `Currency mismatch: holding is in ${holding.currency}, requested release in ${releaseCurrency}`,
+            'CURRENCY_MISMATCH',
+          );
+        }
+
+        const wallet = await this.getOrCreateWalletInTx(tx, input.seekerId);
+        if (wallet.currency.toUpperCase() !== releaseCurrency) {
+          throw new AppError(
+            400,
+            `Currency mismatch: worker wallet is in ${wallet.currency}, released escrow in ${releaseCurrency}`,
             'CURRENCY_MISMATCH',
           );
         }
@@ -1100,7 +1153,6 @@ export class PrismaFinancialRepository implements IFinancialRepository {
           ],
         });
 
-        const wallet = await this.getOrCreateWalletInTx(tx, input.seekerId);
         const newAvail = Money.fromNumber(Number(wallet.availableBalance)).add(
           Money.fromNumber(input.netAmount),
         );
@@ -1155,10 +1207,13 @@ export class PrismaFinancialRepository implements IFinancialRepository {
             'INVALID_ESCROW_STATUS',
           );
         }
-        if (input.currency.toUpperCase() !== FINANCIAL_CONFIG.DEFAULT_CURRENCY.toUpperCase()) {
+        const refundCurrency = (input.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase();
+        if (
+          (holding.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase() !== refundCurrency
+        ) {
           throw new AppError(
             400,
-            `Currency mismatch: holding is in ${FINANCIAL_CONFIG.DEFAULT_CURRENCY}, requested refund in ${input.currency}`,
+            `Currency mismatch: holding is in ${holding.currency}, requested refund in ${refundCurrency}`,
             'CURRENCY_MISMATCH',
           );
         }
@@ -1233,9 +1288,17 @@ export class PrismaFinancialRepository implements IFinancialRepository {
           }
         }
 
+        const payoutCurrency = (input.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase();
         const wallet = await this.getOrCreateWalletInTx(tx, input.userId);
-        const available = Money.fromNumber(Number(wallet.availableBalance), input.currency);
-        const amount = Money.fromNumber(input.amount, input.currency);
+        if (wallet.currency.toUpperCase() !== payoutCurrency) {
+          throw new AppError(
+            400,
+            `Currency mismatch: wallet is in ${wallet.currency}, requested payout in ${payoutCurrency}`,
+            'CURRENCY_MISMATCH',
+          );
+        }
+        const available = Money.fromNumber(Number(wallet.availableBalance), payoutCurrency);
+        const amount = Money.fromNumber(input.amount, payoutCurrency);
 
         if (available.isLessThan(amount)) {
           throw new AppError(
@@ -1284,6 +1347,7 @@ export class PrismaFinancialRepository implements IFinancialRepository {
           data: {
             userId: input.userId,
             amount: new Prisma.Decimal(amount.toFixed(2)),
+            currency: payoutCurrency,
             payoutMethod: input.payoutMethod,
             destinationDetails: input.destinationDetails as unknown as Prisma.InputJsonValue,
             idempotencyKey: input.idempotencyKey,

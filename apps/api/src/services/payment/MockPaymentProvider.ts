@@ -17,9 +17,15 @@ import {
 import { logger } from '../../utils/logger';
 
 export class MockPaymentProvider implements IPaymentProvider, IPayoutProvider {
-  private readonly defaultSecret: string | undefined = process.env.PAYMENT_WEBHOOK_SECRET;
+  private readonly defaultSecret: string | undefined;
 
-  constructor() {
+  constructor(defaultSecret?: string) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error(
+        '[PAYMENT_SECURITY] MockPaymentProvider is strictly forbidden in production environment.',
+      );
+    }
+    this.defaultSecret = defaultSecret || process.env.PAYMENT_WEBHOOK_SECRET;
     logger.info(
       '[PAYMENT_PROVIDER] MockPaymentProvider initialized in PREPARATION MODE. No real transactions will occur.',
     );
@@ -170,4 +176,34 @@ export class MockPaymentProvider implements IPaymentProvider, IPayoutProvider {
   }
 }
 
-export const defaultMockPaymentProvider = new MockPaymentProvider();
+let _defaultMockInstance: MockPaymentProvider | null = null;
+
+export function getMockPaymentProvider(): MockPaymentProvider {
+  if (process.env.NODE_ENV === 'production') {
+    _defaultMockInstance = null;
+    throw new Error(
+      '[PAYMENT_SECURITY] MockPaymentProvider is strictly forbidden in production environment.',
+    );
+  }
+  if (!_defaultMockInstance) {
+    _defaultMockInstance = new MockPaymentProvider();
+  }
+  return _defaultMockInstance;
+}
+
+export const defaultMockPaymentProvider: MockPaymentProvider = new Proxy(
+  Object.create(MockPaymentProvider.prototype) as MockPaymentProvider,
+  {
+    get(_target, prop) {
+      if (process.env.NODE_ENV === 'production') {
+        _defaultMockInstance = null;
+        throw new Error(
+          '[PAYMENT_SECURITY] MockPaymentProvider is strictly forbidden in production environment.',
+        );
+      }
+      const instance = getMockPaymentProvider();
+      const val = (instance as unknown as Record<string | symbol, unknown>)[prop];
+      return typeof val === 'function' ? val.bind(instance) : val;
+    },
+  },
+);

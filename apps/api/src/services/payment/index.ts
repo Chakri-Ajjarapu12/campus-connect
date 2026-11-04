@@ -20,6 +20,11 @@ export function resolvePaymentProvider(): IPaymentProvider & IPayoutProvider {
   const allowMock = process.env.ALLOW_MOCK_PAYMENTS === 'true';
 
   if (isProduction) {
+    if (allowMock) {
+      logger.error(
+        '[PAYMENT_SECURITY] Critical: ALLOW_MOCK_PAYMENTS=true is strictly ignored in production. MockPaymentProvider is completely disabled.',
+      );
+    }
     logger.info(
       '[PAYMENT_SECURITY] Production environment detected: MockPaymentProvider is disabled.',
     );

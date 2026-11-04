@@ -353,7 +353,7 @@ export class InMemoryFinancialRepository implements IFinancialRepository {
       platformFee: data.platformFee,
       netAmount: data.netAmount,
       status: data.status || EscrowStatus.RESERVED,
-      currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
+      currency: (data.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase(),
       reservedAt: new Date().toISOString(),
       releasedAt: null,
     };
@@ -406,7 +406,7 @@ export class InMemoryFinancialRepository implements IFinancialRepository {
       id: crypto.randomUUID(),
       userId: data.userId,
       amount: data.amount,
-      currency: FINANCIAL_CONFIG.DEFAULT_CURRENCY,
+      currency: (data.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase(),
       payoutMethod: data.payoutMethod,
       destinationDetails: data.destinationDetails,
       status: PayoutStatus.REQUESTED,
@@ -529,6 +529,15 @@ export class InMemoryFinancialRepository implements IFinancialRepository {
     const counterSnapshot = this.entryCounter;
 
     try {
+      const currency = (input.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase();
+      if (currency !== FINANCIAL_CONFIG.DEFAULT_CURRENCY) {
+        throw new AppError(
+          400,
+          `Unsupported currency: ${currency}. Single-currency baseline is ${FINANCIAL_CONFIG.DEFAULT_CURRENCY}.`,
+          'CURRENCY_MISMATCH',
+        );
+      }
+
       const existingHolding = await this.findEscrowHoldingByTaskId(input.taskId);
       if (existingHolding && existingHolding.status === EscrowStatus.RESERVED) {
         return existingHolding;
@@ -552,6 +561,7 @@ export class InMemoryFinancialRepository implements IFinancialRepository {
         grossAmount: input.grossAmount,
         platformFee: input.platformFee,
         netAmount: input.netAmount,
+        currency,
         status: EscrowStatus.RESERVED,
       });
 
@@ -614,10 +624,22 @@ export class InMemoryFinancialRepository implements IFinancialRepository {
           'INVALID_ESCROW_STATUS',
         );
       }
-      if (holding.currency !== input.currency) {
+      const releaseCurrency = (input.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase();
+      if (
+        (holding.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase() !== releaseCurrency
+      ) {
         throw new AppError(
           400,
-          `Currency mismatch: holding is in ${holding.currency}, requested release in ${input.currency}`,
+          `Currency mismatch: holding is in ${holding.currency}, requested release in ${releaseCurrency}`,
+          'CURRENCY_MISMATCH',
+        );
+      }
+
+      const wallet = await this.getOrCreateWallet(input.seekerId);
+      if (wallet.currency.toUpperCase() !== releaseCurrency) {
+        throw new AppError(
+          400,
+          `Currency mismatch: worker wallet is in ${wallet.currency}, released escrow in ${releaseCurrency}`,
           'CURRENCY_MISMATCH',
         );
       }
@@ -705,10 +727,13 @@ export class InMemoryFinancialRepository implements IFinancialRepository {
           'INVALID_ESCROW_STATUS',
         );
       }
-      if (holding.currency !== input.currency) {
+      const refundCurrency = (input.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase();
+      if (
+        (holding.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase() !== refundCurrency
+      ) {
         throw new AppError(
           400,
-          `Currency mismatch: holding is in ${holding.currency}, requested refund in ${input.currency}`,
+          `Currency mismatch: holding is in ${holding.currency}, requested refund in ${refundCurrency}`,
           'CURRENCY_MISMATCH',
         );
       }
@@ -775,9 +800,17 @@ export class InMemoryFinancialRepository implements IFinancialRepository {
         }
       }
 
+      const payoutCurrency = (input.currency || FINANCIAL_CONFIG.DEFAULT_CURRENCY).toUpperCase();
       const wallet = await this.getOrCreateWallet(input.userId);
-      const available = Money.fromNumber(wallet.availableBalance, input.currency);
-      const amount = Money.fromNumber(input.amount, input.currency);
+      if (wallet.currency.toUpperCase() !== payoutCurrency) {
+        throw new AppError(
+          400,
+          `Currency mismatch: wallet is in ${wallet.currency}, requested payout in ${payoutCurrency}`,
+          'CURRENCY_MISMATCH',
+        );
+      }
+      const available = Money.fromNumber(wallet.availableBalance, payoutCurrency);
+      const amount = Money.fromNumber(input.amount, payoutCurrency);
 
       if (available.isLessThan(amount)) {
         throw new AppError(
@@ -818,6 +851,7 @@ export class InMemoryFinancialRepository implements IFinancialRepository {
       const payout = await this.createPayout({
         userId: input.userId,
         amount: amount.toNumber(),
+        currency: payoutCurrency,
         payoutMethod: input.payoutMethod,
         destinationDetails: input.destinationDetails,
         idempotencyKey: input.idempotencyKey,
@@ -856,14 +890,29 @@ export class InMemoryFinancialRepository implements IFinancialRepository {
       };
     }
 
+    if (wallet.currency.toUpperCase() !== userAccount.currency.toUpperCase()) {
+      throw new AppError(
+        400,
+        `Wallet currency (${wallet.currency}) does not match ledger account currency (${userAccount.currency})`,
+        'CURRENCY_MISMATCH',
+      );
+    }
+
     // In double-entry from platform's perspective:
     // USER-WALLET is a Liability.
     // Credits increase the liability (user balance increases).
     // Debits decrease the liability (user balance decreases/withdrawn).
-    let netLiability = Money.zero();
+    let netLiability = Money.zero(userAccount.currency);
     for (const line of this.ledgerEntries) {
       if (line.accountId === userAccount.id) {
-        const amount = Money.fromNumber(line.amount);
+        if (line.currency && line.currency.toUpperCase() !== userAccount.currency.toUpperCase()) {
+          throw new AppError(
+            400,
+            `Ledger entry currency (${line.currency}) does not match account currency (${userAccount.currency})`,
+            'CURRENCY_MISMATCH',
+          );
+        }
+        const amount = Money.fromNumber(line.amount, userAccount.currency);
         if (line.direction === LedgerDirection.CREDIT) {
           netLiability = netLiability.add(amount);
         } else {
@@ -872,7 +921,7 @@ export class InMemoryFinancialRepository implements IFinancialRepository {
       }
     }
 
-    const recordedMoney = Money.fromNumber(wallet.availableBalance);
+    const recordedMoney = Money.fromNumber(wallet.availableBalance, wallet.currency);
     const diff = recordedMoney.subtract(netLiability);
 
     return {

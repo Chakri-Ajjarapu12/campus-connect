@@ -22,12 +22,14 @@ export interface CreateEscrowHoldingData {
   grossAmount: number;
   platformFee: number;
   netAmount: number;
+  currency?: string;
   status?: EscrowStatus;
 }
 
 export interface CreatePayoutData {
   userId: string;
   amount: number;
+  currency?: string;
   payoutMethod: string;
   destinationDetails: PayoutDestinationDetails;
   idempotencyKey: string;
