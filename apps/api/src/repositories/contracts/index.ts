@@ -6,3 +6,4 @@ export * from './IAssignmentRepository';
 export * from './ISubmissionRepository';
 export * from './IEscrowRepository';
 export * from './IHealthRepository';
+export * from './IAuthRepository';

@@ -29,12 +29,20 @@ export function createRateLimiter(customOptions?: RateLimiterOptions) {
 
 /**
  * Global rate limiter for public API endpoints.
- * Note: Uses in-memory storage suitable for single-instance deployments.
- * For horizontally scaled, multi-instance production environments,
- * a Redis store (e.g. rate-limit-redis) must be configured.
  */
 export const apiRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   max: 300,
+  skipInTest: true,
+});
+
+/**
+ * Stricter rate limiter for authentication endpoints (login, register, password reset)
+ * to defend against credential stuffing and brute-force attacks.
+ */
+export const authRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: 'Too many authentication attempts. Please try again in 15 minutes.',
   skipInTest: true,
 });

@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Briefcase, GraduationCap, CheckCircle, ArrowRight } from 'lucide-react';
+import { Briefcase, GraduationCap, CheckCircle, ArrowRight, Check } from 'lucide-react';
+import { UserRole } from '@campusconnect/shared';
 import {
   PageHeader,
   Button,
@@ -10,10 +11,45 @@ import {
   CardTitle,
   CardDescription,
   CardContent,
+  Alert,
 } from '../components/ui';
+import { useAuth } from '../context/AuthContext';
+import { ApiError } from '../services/api';
 
 export const RoleSwitcherPage: React.FC = () => {
+  const { user, selectRole } = useAuth();
   const navigate = useNavigate();
+  const [loadingRole, setLoadingRole] = useState<UserRole | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const currentRole = user?.activeRole || UserRole.WORK_SEEKER;
+
+  const handleRoleSelection = async (newRole: UserRole.WORK_SEEKER | UserRole.TASK_PROVIDER) => {
+    setErrorMessage(null);
+    setLoadingRole(newRole);
+
+    try {
+      await selectRole(newRole);
+      if (newRole === UserRole.WORK_SEEKER) {
+        navigate('/dashboard/seeker');
+      } else {
+        navigate('/dashboard/provider');
+      }
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setErrorMessage(err.message);
+      } else {
+        // Fallback navigation if offline/mock
+        if (newRole === UserRole.WORK_SEEKER) {
+          navigate('/dashboard/seeker');
+        } else {
+          navigate('/dashboard/provider');
+        }
+      }
+    } finally {
+      setLoadingRole(null);
+    }
+  };
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 text-left">
@@ -26,12 +62,31 @@ export const RoleSwitcherPage: React.FC = () => {
         ]}
       />
 
+      {errorMessage && (
+        <Alert variant="danger" title="Role Selection Notice">
+          {errorMessage}
+        </Alert>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Work Seeker Workspace Card */}
-        <Card className="hover:border-brand-blue transition-colors cursor-pointer group">
+        <Card
+          className={`transition-all cursor-pointer group ${
+            currentRole === UserRole.WORK_SEEKER
+              ? 'border-brand-blue ring-2 ring-brand-blue/20 shadow-md'
+              : 'hover:border-slate-300'
+          }`}
+        >
           <CardHeader>
-            <div className="h-12 w-12 rounded-2xl bg-brand-ice text-brand-blue flex items-center justify-center mb-2">
-              <GraduationCap className="h-6 w-6" />
+            <div className="flex items-center justify-between mb-2">
+              <div className="h-12 w-12 rounded-2xl bg-brand-ice text-brand-blue flex items-center justify-center">
+                <GraduationCap className="h-6 w-6" />
+              </div>
+              {currentRole === UserRole.WORK_SEEKER && (
+                <Badge variant="primary" size="sm">
+                  <Check className="h-3 w-3 mr-1 inline" /> Active Workspace
+                </Badge>
+              )}
             </div>
             <div className="flex items-center space-x-2">
               <CardTitle>Work Seeker Workspace</CardTitle>
@@ -61,22 +116,39 @@ export const RoleSwitcherPage: React.FC = () => {
             </ul>
 
             <Button
-              variant="primary"
+              variant={currentRole === UserRole.WORK_SEEKER ? 'primary' : 'outline'}
               size="md"
               fullWidth
+              isLoading={loadingRole === UserRole.WORK_SEEKER}
+              disabled={loadingRole !== null}
               rightIcon={<ArrowRight className="h-4 w-4" />}
-              onClick={() => navigate('/dashboard/seeker')}
+              onClick={() => handleRoleSelection(UserRole.WORK_SEEKER)}
             >
-              Enter Student Workspace
+              {currentRole === UserRole.WORK_SEEKER
+                ? 'Continue in Student Workspace'
+                : 'Switch to Student Workspace'}
             </Button>
           </CardContent>
         </Card>
 
         {/* Task Provider Workspace Card */}
-        <Card className="hover:border-brand-blue transition-colors cursor-pointer group">
+        <Card
+          className={`transition-all cursor-pointer group ${
+            currentRole === UserRole.TASK_PROVIDER
+              ? 'border-brand-blue ring-2 ring-brand-blue/20 shadow-md'
+              : 'hover:border-slate-300'
+          }`}
+        >
           <CardHeader>
-            <div className="h-12 w-12 rounded-2xl bg-slate-100 text-slate-700 flex items-center justify-center mb-2">
-              <Briefcase className="h-6 w-6" />
+            <div className="flex items-center justify-between mb-2">
+              <div className="h-12 w-12 rounded-2xl bg-slate-100 text-slate-700 flex items-center justify-center">
+                <Briefcase className="h-6 w-6" />
+              </div>
+              {currentRole === UserRole.TASK_PROVIDER && (
+                <Badge variant="primary" size="sm">
+                  <Check className="h-3 w-3 mr-1 inline" /> Active Workspace
+                </Badge>
+              )}
             </div>
             <div className="flex items-center space-x-2">
               <CardTitle>Task Provider Workspace</CardTitle>
@@ -106,13 +178,17 @@ export const RoleSwitcherPage: React.FC = () => {
             </ul>
 
             <Button
-              variant="outline"
+              variant={currentRole === UserRole.TASK_PROVIDER ? 'primary' : 'outline'}
               size="md"
               fullWidth
+              isLoading={loadingRole === UserRole.TASK_PROVIDER}
+              disabled={loadingRole !== null}
               rightIcon={<ArrowRight className="h-4 w-4" />}
-              onClick={() => navigate('/dashboard/provider')}
+              onClick={() => handleRoleSelection(UserRole.TASK_PROVIDER)}
             >
-              Enter Provider Workspace
+              {currentRole === UserRole.TASK_PROVIDER
+                ? 'Continue in Provider Workspace'
+                : 'Switch to Provider Workspace'}
             </Button>
           </CardContent>
         </Card>

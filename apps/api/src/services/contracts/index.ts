@@ -1,4 +1,5 @@
 export * from './IHealthService';
+export * from './IAuthService';
 export * from './IUserService';
 export * from './ITaskService';
 export * from './IApplicationService';

@@ -1,4 +1,5 @@
 import express, { Express } from 'express';
+import cookieParser from 'cookie-parser';
 import {
   requestId,
   requestLogger,
@@ -29,9 +30,10 @@ export function createApp(): Express {
   // 5. Request structured logging and latency measurement
   app.use(requestLogger);
 
-  // 6. Request body parsing
+  // 6. Request body & cookie parsing
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+  app.use(cookieParser());
 
   // 7. Root-level operational probes (for Kubernetes, ALB, container orchestrators)
   app.use('/', healthRoutes);

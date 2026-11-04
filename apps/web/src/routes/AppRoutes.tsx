@@ -1,8 +1,10 @@
 import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
+import { UserRole } from '@campusconnect/shared';
 import { PublicLayout } from '../layouts/PublicLayout';
 import { AppLayout } from '../layouts/AppLayout';
 import { AdminLayout } from '../layouts/AdminLayout';
+import { ProtectedRoute } from '../components/auth/ProtectedRoute';
 
 // Public Pages
 import { HomePage } from '../pages/HomePage';
@@ -71,6 +73,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
 
         {/* Screen 05: Email Verification Page */}
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/verify-email/:token" element={<VerifyEmailPage />} />
 
         {/* Public Informational & Legal Pages */}
@@ -85,7 +88,13 @@ export const AppRoutes: React.FC = () => {
       {/* ==================================================================== */}
       {/* AUTHENTICATED APP SHELL ROUTES (Screens 06 - 24)                     */}
       {/* ==================================================================== */}
-      <Route element={<AppLayout />}>
+      <Route
+        element={
+          <ProtectedRoute>
+            <AppLayout />
+          </ProtectedRoute>
+        }
+      >
         {/* Default Dashboard Redirection */}
         <Route path="/dashboard" element={<Navigate to="/dashboard/seeker" replace />} />
 
@@ -155,7 +164,13 @@ export const AppRoutes: React.FC = () => {
       {/* ==================================================================== */}
       {/* ADMINISTRATIVE PORTAL ROUTES (Screens 25 - 28)                       */}
       {/* ==================================================================== */}
-      <Route element={<AdminLayout />}>
+      <Route
+        element={
+          <ProtectedRoute allowedRoles={[UserRole.ADMIN]}>
+            <AdminLayout />
+          </ProtectedRoute>
+        }
+      >
         {/* Screen 25: Admin Dashboard */}
         <Route path="/admin" element={<AdminDashboardPage />} />
 

@@ -1,6 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Save, UploadCloud, CheckCircle, Plus, X, ShieldCheck, ArrowLeft } from 'lucide-react';
+import {
+  Save,
+  UploadCloud,
+  CheckCircle,
+  Plus,
+  X,
+  ShieldCheck,
+  ArrowLeft,
+  Mail,
+} from 'lucide-react';
 import {
   PageHeader,
   Button,
@@ -12,13 +21,20 @@ import {
   CardFooter,
   Input,
   Select,
+  Badge,
+  Alert,
 } from '../components/ui';
+import { useAuth } from '../context/AuthContext';
+import { authService } from '../services/authService';
 
 export const EditProfilePage: React.FC = () => {
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<'general' | 'skills' | 'verification'>('general');
   const [savedSuccess, setSavedSuccess] = useState(false);
 
-  const [fullName, setFullName] = useState('Alex Rivera');
+  const [fullName, setFullName] = useState(
+    user ? `${user.firstName} ${user.lastName}` : 'Alex Rivera',
+  );
   const [major, setMajor] = useState('Computer Science');
   const [gradYear, setGradYear] = useState('2025');
   const [bio, setBio] = useState(
@@ -34,6 +50,13 @@ export const EditProfilePage: React.FC = () => {
     'Technical Writing',
   ]);
   const [newSkillInput, setNewSkillInput] = useState('');
+  const [resendStatus, setResendStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (user) {
+      setFullName(`${user.firstName} ${user.lastName}`);
+    }
+  }, [user]);
 
   const handleAddSkill = (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,11 +76,21 @@ export const EditProfilePage: React.FC = () => {
     setTimeout(() => setSavedSuccess(false), 3500);
   };
 
+  const handleResendEmail = async () => {
+    if (!user?.email) return;
+    try {
+      await authService.resendVerification(user.email);
+      setResendStatus('Verification link dispatched to your email address.');
+    } catch {
+      setResendStatus('Failed to dispatch verification link.');
+    }
+  };
+
   return (
     <div className="space-y-6 text-left max-w-4xl mx-auto">
       <PageHeader
         title="Edit Profile & Verification"
-        description="Update your public profile, customize listed skills, and submit Student ID documents for verification."
+        description="Update your public profile, customize listed skills, and verify your campus credentials."
         breadcrumbs={[
           { label: 'Dashboard', to: '/dashboard' },
           { label: 'My Profile', to: '/profile/me' },
@@ -101,7 +134,7 @@ export const EditProfilePage: React.FC = () => {
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          Skills & Portfolio
+          Skills & Expertise
         </button>
         <button
           type="button"
@@ -112,7 +145,7 @@ export const EditProfilePage: React.FC = () => {
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          Student ID Verification
+          Security & Verification
         </button>
       </div>
 
@@ -120,59 +153,67 @@ export const EditProfilePage: React.FC = () => {
         {activeTab === 'general' && (
           <Card>
             <CardHeader>
-              <CardTitle className="text-base font-bold">Personal & Campus Info</CardTitle>
+              <CardTitle className="text-base font-bold">General Student Information</CardTitle>
               <CardDescription>
-                Information visible to clients and providers hiring student talent.
+                Basic details that appear on your public marketplace profile and applications.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Input
-                  label="Full Name"
+                  label="Display Full Name"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   required
                 />
                 <Input
-                  label="Campus Email"
-                  value="alex.rivera@stanford.edu"
+                  label="Registered Email (Account Identity)"
+                  value={user?.email || 'alex.rivera@stanford.edu'}
                   disabled
-                  helperText="Verified institutional .edu address"
+                  helperText="Primary email is linked to your institutional SSO handshake"
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Input
-                  label="Major / Field of Study"
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <Select
+                  label="Academic Major"
                   value={major}
                   onChange={(e) => setMajor(e.target.value)}
-                  placeholder="e.g. Computer Science, Economics"
-                  required
+                  options={[
+                    { value: 'Computer Science', label: 'Computer Science' },
+                    { value: 'Economics & Finance', label: 'Economics & Finance' },
+                    { value: 'Graphic Design', label: 'Graphic Design & Fine Arts' },
+                    { value: 'Electrical Engineering', label: 'Electrical Engineering' },
+                    { value: 'Biology & Pre-Med', label: 'Biology & Pre-Med' },
+                    { value: 'Business Administration', label: 'Business Administration' },
+                  ]}
                 />
                 <Select
                   label="Expected Graduation Year"
                   value={gradYear}
                   onChange={(e) => setGradYear(e.target.value)}
                   options={[
+                    { value: '2024', label: 'Class of 2024' },
                     { value: '2025', label: 'Class of 2025' },
                     { value: '2026', label: 'Class of 2026' },
                     { value: '2027', label: 'Class of 2027' },
-                    { value: '2028', label: 'Class of 2028' },
+                    { value: 'Graduate Student', label: 'Master / PhD Student' },
                   ]}
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-brand-navy">
-                  About Me / Bio
+                <label className="block text-xs font-semibold text-slate-700">
+                  Marketplace Bio
                 </label>
                 <textarea
                   rows={4}
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
-                  className="w-full text-xs sm:text-sm rounded-xl border border-surface-border p-3 focus:outline-none focus:ring-2 focus:ring-brand-blue/20 focus:border-brand-blue transition-colors text-slate-800"
-                  placeholder="Briefly describe your background, work habits, and typical deliverables..."
+                  className="w-full rounded-xl border border-surface-border p-3 text-xs text-brand-navy focus:outline-none focus:ring-2 focus:ring-brand-blue"
+                  placeholder="Summarize your academic strengths, experience, and what types of campus gigs you excel at..."
                 />
+                <p className="text-[11px] text-slate-400">Brief summary visible to task posters.</p>
               </div>
             </CardContent>
             <CardFooter className="flex justify-end space-x-3 bg-slate-50/50">
@@ -191,12 +232,12 @@ export const EditProfilePage: React.FC = () => {
         {activeTab === 'skills' && (
           <Card>
             <CardHeader>
-              <CardTitle className="text-base font-bold">Skills & Proficiencies</CardTitle>
+              <CardTitle className="text-base font-bold">Skills, Tools & Technologies</CardTitle>
               <CardDescription>
-                Tag your core technical and creative abilities to appear in relevant search queries.
+                Tag technical skills and proficiencies so providers can discover you easily.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-6">
+            <CardContent className="space-y-5">
               <div className="flex flex-wrap gap-2">
                 {skills.map((skill) => (
                   <span
@@ -250,20 +291,80 @@ export const EditProfilePage: React.FC = () => {
             <CardHeader>
               <div className="flex items-center space-x-2">
                 <ShieldCheck className="h-5 w-5 text-emerald-600" />
-                <CardTitle className="text-base font-bold">Student Verification Status</CardTitle>
+                <CardTitle className="text-base font-bold">
+                  Authentication & Account Security
+                </CardTitle>
               </div>
               <CardDescription>
-                Verification unlocks full marketplace trust and preferential applicant ranking.
+                Manage your credentials, institutional verification, and role permissions.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
-              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start space-x-3">
+              {resendStatus && (
+                <Alert variant="info" title="Verification Update">
+                  {resendStatus}
+                </Alert>
+              )}
+
+              {/* Email Verification Box */}
+              <div className="p-4 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div className="flex items-start space-x-3">
+                  <div
+                    className={`p-2 rounded-lg ${user?.isEmailVerified ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}
+                  >
+                    <Mail className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <div className="flex items-center space-x-2">
+                      <span className="text-xs font-bold text-slate-800">
+                        Campus Email Verification
+                      </span>
+                      {user?.isEmailVerified ? (
+                        <Badge variant="success" size="sm">
+                          Verified
+                        </Badge>
+                      ) : (
+                        <Badge variant="warning" size="sm">
+                          Unverified
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {user?.isEmailVerified
+                        ? `Institutional address ${user.email} is active and verified.`
+                        : `Pending email verification for ${user?.email || 'your account'}. Please check your inbox.`}
+                    </p>
+                  </div>
+                </div>
+
+                {!user?.isEmailVerified && (
+                  <Button type="button" variant="outline" size="sm" onClick={handleResendEmail}>
+                    Resend Email
+                  </Button>
+                )}
+              </div>
+
+              {/* Student ID Verification */}
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-start space-x-3">
                 <CheckCircle className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
-                <div className="text-xs text-emerald-800 space-y-1">
-                  <p className="font-bold">Student Identity Verified</p>
+                <div className="text-xs text-slate-700 space-y-1">
+                  <div className="flex items-center space-x-2">
+                    <span className="font-bold">Student Status & Platform Role</span>
+                    <Badge variant="primary" size="sm">
+                      {user?.activeRole || 'WORK_SEEKER'}
+                    </Badge>
+                  </div>
                   <p>
-                    Your student credentials for Stanford University have been verified by the
-                    CampusConnect moderation team.
+                    University:{' '}
+                    <span className="font-semibold">
+                      {user?.universityName || 'Stanford University'}
+                    </span>
+                  </p>
+                  <p className="text-slate-500">
+                    Account Status:{' '}
+                    <span className="font-semibold text-emerald-700">
+                      {user?.status || 'ACTIVE'}
+                    </span>
                   </p>
                 </div>
               </div>

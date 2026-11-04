@@ -1,4 +1,5 @@
 export * from '@campusconnect/shared';
+export * from './auth';
 
 export interface RequestContext {
   requestId: string;

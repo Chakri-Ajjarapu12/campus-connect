@@ -1,15 +1,35 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Sparkles, Mail, ArrowLeft, CheckCircle, Shield } from 'lucide-react';
-import { Button, Input, Card, CardContent } from '../components/ui';
+import { Sparkles, Mail, ArrowLeft, CheckCircle2, Shield } from 'lucide-react';
+import { Button, Input, Card, CardContent, Alert } from '../components/ui';
+import { authService } from '../services/authService';
+import { ApiError } from '../services/api';
 
 export const ForgotPasswordPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitted(true);
+    setErrorMessage(null);
+    setIsLoading(true);
+
+    try {
+      await authService.forgotPassword(email.trim().toLowerCase());
+      setSubmitted(true);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setErrorMessage(err.message);
+      } else if (err instanceof Error) {
+        setErrorMessage(err.message);
+      } else {
+        setErrorMessage('Failed to send recovery link. Please try again.');
+      }
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -33,14 +53,18 @@ export const ForgotPasswordPage: React.FC = () => {
             {submitted ? (
               <div className="space-y-4 text-center">
                 <div className="mx-auto h-12 w-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
-                  <CheckCircle className="h-6 w-6" />
+                  <CheckCircle2 className="h-6 w-6" />
                 </div>
                 <div className="space-y-2">
                   <h3 className="text-base font-bold text-brand-navy">Check your inbox</h3>
                   <p className="text-xs text-slate-600 leading-relaxed">
                     If an account is associated with{' '}
                     <span className="font-semibold text-brand-navy">{email}</span>, a secure
-                    password reset link has been sent. This link expires in 60 minutes.
+                    password reset link has been dispatched. This single-use link expires in 60
+                    minutes.
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    In development mode, check your backend server console for the reset URL.
                   </p>
                 </div>
                 <div className="pt-2">
@@ -58,6 +82,12 @@ export const ForgotPasswordPage: React.FC = () => {
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
+                {errorMessage && (
+                  <Alert variant="danger" title="Recovery Error">
+                    {errorMessage}
+                  </Alert>
+                )}
+
                 <Input
                   label="Registered Campus Email"
                   type="email"
@@ -74,12 +104,18 @@ export const ForgotPasswordPage: React.FC = () => {
                     <span>Anti-Enumeration Protection</span>
                   </div>
                   <p>
-                    For student safety, we do not confirm whether an email address is present in our
-                    database.
+                    For student privacy and account safety, we confirm dispatch regardless of
+                    whether an email exists in our records.
                   </p>
                 </div>
 
-                <Button type="submit" variant="primary" fullWidth>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  fullWidth
+                  isLoading={isLoading}
+                  disabled={isLoading}
+                >
                   Send Recovery Link
                 </Button>
 

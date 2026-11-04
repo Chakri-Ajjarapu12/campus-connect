@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   Sparkles,
@@ -21,18 +21,42 @@ import {
 } from 'lucide-react';
 import { Avatar, Dropdown, IconButton, SearchInput } from '../components/ui';
 import { Footer } from '../components/layout/Footer';
+import { useAuth } from '../context/AuthContext';
+import { UserRole } from '@campusconnect/shared';
 
 export type UserRoleContext = 'WORK_SEEKER' | 'TASK_PROVIDER';
 
 export const AppLayout: React.FC = () => {
-  const [role, setRole] = useState<UserRoleContext>('WORK_SEEKER');
+  const { user, logout, selectRole } = useAuth();
+  const [role, setRole] = useState<UserRoleContext>(
+    (user?.activeRole as UserRoleContext) || 'WORK_SEEKER',
+  );
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
 
-  const toggleRole = () => {
-    const nextRole = role === 'WORK_SEEKER' ? 'TASK_PROVIDER' : 'WORK_SEEKER';
+  useEffect(() => {
+    if (user?.activeRole) {
+      setRole(user.activeRole as UserRoleContext);
+    }
+  }, [user?.activeRole]);
+
+  const toggleRole = async () => {
+    const nextRole: UserRoleContext = role === 'WORK_SEEKER' ? 'TASK_PROVIDER' : 'WORK_SEEKER';
     setRole(nextRole);
+    try {
+      await selectRole(nextRole as unknown as UserRole);
+    } catch {
+      // continue locally if backend call fails
+    }
     navigate(nextRole === 'WORK_SEEKER' ? '/dashboard/seeker' : '/dashboard/provider');
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await logout();
+    } finally {
+      navigate('/login');
+    }
   };
 
   const seekerNavItems = [
@@ -69,6 +93,8 @@ export const AppLayout: React.FC = () => {
 
   const currentNavItems = role === 'WORK_SEEKER' ? seekerNavItems : providerNavItems;
 
+  const displayName = user ? `${user.firstName} ${user.lastName}` : 'Alex Rivera';
+
   const profileMenuItems = [
     {
       id: 'profile',
@@ -98,10 +124,10 @@ export const AppLayout: React.FC = () => {
     { id: 'divider-2', label: '', divider: true },
     {
       id: 'logout',
-      label: 'Sign Out (Placeholder)',
+      label: 'Sign Out',
       icon: <LogOut className="h-4 w-4" />,
       danger: true,
-      onClick: () => navigate('/login'),
+      onClick: handleSignOut,
     },
   ];
 
@@ -223,8 +249,12 @@ export const AppLayout: React.FC = () => {
               <CheckCircle className="h-4 w-4" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-brand-navy truncate">Stanford University</p>
-              <p className="text-[10px] text-emerald-600 font-medium truncate">Campus Verified</p>
+              <p className="text-xs font-semibold text-brand-navy truncate">
+                {user?.universityName || 'Stanford University'}
+              </p>
+              <p className="text-[10px] text-emerald-600 font-medium truncate">
+                {user?.isEmailVerified ? 'Campus Verified' : 'Unverified Email'}
+              </p>
             </div>
           </div>
         </div>
@@ -233,8 +263,9 @@ export const AppLayout: React.FC = () => {
       {/* Main Content Area with Topbar */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Topbar */}
-        <header className="h-16 border-b border-surface-border bg-white px-4 sm:px-6 lg:px-8 flex items-center justify-between sticky top-0 z-30 shadow-subtle">
+        <header className="h-16 bg-white border-b border-surface-border px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30">
           <div className="flex items-center space-x-3">
+            {/* Mobile Menu Button */}
             <div className="lg:hidden">
               <IconButton
                 aria-label="Open sidebar"
@@ -283,9 +314,9 @@ export const AppLayout: React.FC = () => {
             <Dropdown
               trigger={
                 <div className="flex items-center space-x-2 pl-1 cursor-pointer">
-                  <Avatar name="Alex Rivera" size="sm" status="online" />
+                  <Avatar name={displayName} size="sm" status="online" />
                   <span className="hidden xl:inline-block text-xs font-semibold text-brand-navy">
-                    Alex Rivera
+                    {displayName}
                   </span>
                 </div>
               }

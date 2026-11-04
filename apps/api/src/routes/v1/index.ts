@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import healthRoutes from './health.routes';
+import authRoutes from './auth.routes';
 
 const router = Router();
 
 // Health and readiness routes
 router.use('/', healthRoutes);
 
-// Future v1 modules (auth, tasks, applications, wallets, etc.) will be mounted here:
-// router.use('/auth', authRoutes);
-// router.use('/tasks', taskRoutes);
+// Authentication and user management
+router.use('/auth', authRoutes);
 
 export default router;

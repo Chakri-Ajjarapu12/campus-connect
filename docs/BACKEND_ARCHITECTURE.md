@@ -277,3 +277,34 @@ npm run test
 npm run lint
 npm run build
 ```
+
+---
+
+## 11. Authentication, Sessions and User Accounts (Prompt 8)
+
+The authentication system implements token-based authentication with refresh token rotation and role-based access control:
+
+### 11.1 Security Model & Token Lifecycle
+
+- **Access Token:** Short-lived (15 minutes) RS/HS256 JWT containing `id`, `email`, `activeRole`, and `roles`. Kept purely in memory on client applications; never written to `localStorage`.
+- **Refresh Token:** Cryptographically secure 7-day token stored in an HTTP-only, `SameSite=lax`, path-restricted (`/api/v1/auth`) cookie.
+- **Refresh Token Rotation & Reuse Detection:** Each refresh token belongs to a token family (`familyId`) identified by a unique JWT ID (`jti`). When a refresh token is exchanged, it is immediately revoked and a new child token is generated. If a revoked token is replayed, the entire token family is immediately invalidated to neutralize stolen sessions.
+- **Password Hashing:** Passwords are salted and hashed using bcrypt (12 rounds) before storage. Plain-text passwords are never persisted or logged.
+- **Anti-Enumeration Protection:** Forgot-password and login failure endpoints return generic, safe responses that prevent attackers from discovering registered email addresses.
+- **Email Verification & Reset Tokens:** Tokens are generated as 32-byte cryptographically secure random values and stored as SHA-256 hashes in the database with strict expiration windows (24h for verification, 1h for reset).
+- **Development Email Service:** Institutional verification and password recovery links are routed through `DevelopmentEmailAdapter` which outputs full activation URLs to application logs without making false claims of third-party external delivery.
+
+### 11.2 Auth API Endpoints (`/api/v1/auth`)
+
+| Endpoint               | Method | Middleware                                              | Description                                                                                                |
+| ---------------------- | ------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `/register`            | `POST` | `authRateLimiter`, `validate(registerSchema)`           | Registers a new user (`WORK_SEEKER` or `TASK_PROVIDER`), generates verification token, sets refresh cookie |
+| `/login`               | `POST` | `authRateLimiter`, `validate(loginSchema)`              | Authenticates credentials, verifies account status (`ACTIVE`), issues access token and refresh cookie      |
+| `/logout`              | `POST` | None                                                    | Revokes active refresh token and clears cookie                                                             |
+| `/refresh`             | `POST` | None                                                    | Validates refresh cookie/body, rotates token with reuse detection, issues fresh tokens                     |
+| `/me`                  | `GET`  | `requireAuth`                                           | Retrieves authenticated user profile and roles                                                             |
+| `/verify-email`        | `POST` | `validate(verifyEmailSchema)`                           | Validates single-use token and activates account                                                           |
+| `/resend-verification` | `POST` | `authRateLimiter`, `validate(resendVerificationSchema)` | Dispatches fresh email verification link                                                                   |
+| `/forgot-password`     | `POST` | `authRateLimiter`, `validate(forgotPasswordSchema)`     | Dispatches password reset token with anti-enumeration response                                             |
+| `/reset-password`      | `POST` | `validate(resetPasswordSchema)`                         | Validates token, hashes new password, revokes all active sessions                                          |
+| `/select-role`         | `POST` | `requireAuth`, `validate(selectRoleSchema)`             | Switches active workspace role between `WORK_SEEKER` and `TASK_PROVIDER`                                   |
