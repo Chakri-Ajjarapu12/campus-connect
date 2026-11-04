@@ -1,8 +1,9 @@
 // ==============================================================================
 // CAMPUSCONNECT — PRISMA SCHEMA DEFINITION
 // ==============================================================================
-// Reference: CAMPUSCONNECT_MASTER_SPEC.md (v1.1.0-PROD)
-// Full 30-Model Authoritative Schema will be applied in Prompt 4 of the roadmap.
+// Reference: CAMPUSCONNECT_MASTER_SPEC.md & CAMPUSCONNECT_IMPLEMENTATION_ROADMAP.md
+// Production PostgreSQL 15+ Schema supporting complete Student Task Marketplace.
+// Includes 30 Authoritative Models, Double-Entry Ledger, and Full Task Lifecycle.
 // ==============================================================================
 
 generator client {
@@ -14,15 +15,715 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-/// Baseline system settings model for platform-wide configurations.
-/// Business models (User, Task, Ledger, etc.) will be migrated in Prompt 4.
+// ------------------------------------------------------------------------------
+// ENUMS
+// ------------------------------------------------------------------------------
+
+enum UserStatus {
+  PENDING_VERIFICATION
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum StudentVerificationMethod {
+  INSTITUTIONAL_EMAIL
+  DOCUMENT_UPLOAD
+  ADMIN_OVERRIDE
+  NONE
+}
+
+enum StudentVerificationStatus {
+  UNVERIFIED
+  PENDING_REVIEW
+  VERIFIED
+  REJECTED
+}
+
+enum TaskType {
+  REMOTE
+  ON_CAMPUS
+  HYBRID
+}
+
+enum TaskStatus {
+  DRAFT
+  OPEN
+  ASSIGNED
+  IN_PROGRESS
+  UNDER_REVIEW
+  REVISION_REQUESTED
+  DISPUTED
+  PAYMENT_PENDING
+  COMPLETED
+  CANCELLED
+  CLOSED
+}
+
+enum ModerationStatus {
+  APPROVED
+  FLAGGED
+  REJECTED
+}
+
+enum ApplicationStatus {
+  PENDING
+  SHORTLISTED
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum AssignmentStatus {
+  ACTIVE
+  SUBMITTED
+  REVISING
+  COMPLETED
+  TERMINATED
+}
+
+enum SubmissionStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  REVISION_REQUESTED
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum JournalEventType {
+  BALANCE_RESERVATION
+  PAYMENT_RELEASE
+  PAYMENT_REFUND
+  PLATFORM_FEE
+  PAYOUT_DISBURSEMENT
+}
+
+enum LedgerDirection {
+  DEBIT
+  CREDIT
+}
+
+enum EscrowStatus {
+  RESERVED
+  RELEASED
+  REFUNDED
+  SPLIT_ARBITRATED
+}
+
+enum PayoutStatus {
+  REQUESTED
+  PROCESSING
+  COMPLETED
+  REJECTED
+  FAILED
+}
+
+enum WebhookProcessingStatus {
+  PENDING
+  PROCESSED
+  FAILED
+  IGNORED
+}
+
+enum NotificationType {
+  APPLICATION_RECEIVED
+  APPLICATION_ACCEPTED
+  WORK_SUBMITTED
+  REVISION_REQUESTED
+  PAYMENT_RELEASED
+  DISPUTE_OPENED
+  SYSTEM_ALERT
+}
+
+enum ReportStatus {
+  PENDING
+  RESOLVED
+  DISMISSED
+}
+
+enum DisputeStatus {
+  OPEN
+  EVIDENCE_SUBMISSION
+  UNDER_ADMIN_REVIEW
+  RESOLVED
+}
+
+// ------------------------------------------------------------------------------
+// 1. SYSTEM SETTINGS
+// ------------------------------------------------------------------------------
+
 model SystemSetting {
-  id        String   @id @default(uuid())
-  key       String   @unique
-  value     String
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id        String   @id @default(uuid()) @db.Uuid
+  key       String   @unique @db.VarChar(100)
+  value     String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("system_settings")
 }
 
+// ------------------------------------------------------------------------------
+// 2. USER FOUNDATION & IDENTITY
+// ------------------------------------------------------------------------------
+
+model User {
+  id                     String     @id @default(uuid()) @db.Uuid
+  email                  String     @unique @db.VarChar(255)
+  passwordHash           String     @map("password_hash") @db.VarChar(255)
+  status                 UserStatus @default(PENDING_VERIFICATION)
+  isEmailVerified        Boolean    @default(false) @map("is_email_verified")
+  emailVerificationToken String?    @map("email_verification_token") @db.VarChar(255)
+  passwordResetToken     String?    @map("password_reset_token") @db.VarChar(255)
+  passwordResetExpiresAt DateTime?  @map("password_reset_expires_at") @db.Timestamptz(6)
+  lastLoginAt            DateTime?  @map("last_login_at") @db.Timestamptz(6)
+  createdAt              DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt              DateTime?  @map("deleted_at") @db.Timestamptz(6)
+
+  // Relationships
+  profile            UserProfile?
+  roles              UserRole[]
+  skills             UserSkill[]
+  refreshTokens      RefreshToken[]
+  wallet             Wallet?
+  postedTasks        Task[]           @relation("TaskProvider")
+  applications       Application[]    @relation("SeekerApplications")
+  assignments        TaskAssignment[] @relation("SeekerAssignments")
+  payouts            Payout[]
+  notifications      Notification[]
+  adminActions       AdminAction[]    @relation("AdminActions")
+  reviewsAuthored    Review[]         @relation("ReviewsAuthored")
+  reviewsReceived    Review[]         @relation("ReviewsReceived")
+  conversationsAsOne Conversation[]   @relation("ParticipantOne")
+  conversationsAsTwo Conversation[]   @relation("ParticipantTwo")
+  sentMessages       Message[]        @relation("SentMessages")
+  reportsSubmitted   Report[]         @relation("ReportsSubmitted")
+  reportsReceived    Report[]         @relation("ReportsReceived")
+  disputesClaimed    Dispute[]        @relation("DisputesClaimed")
+  disputesResponded  Dispute[]        @relation("DisputesResponded")
+  disputesResolved   Dispute[]        @relation("DisputesResolved")
+  escrowAsProvider   EscrowHolding[]  @relation("EscrowProvider")
+  escrowAsSeeker     EscrowHolding[]  @relation("EscrowSeeker")
+  ledgerAccounts     LedgerAccount[]
+
+  @@index([email])
+  @@index([status])
+  @@map("users")
+}
+
+model Role {
+  id          Int        @id @default(autoincrement())
+  name        String     @unique @db.VarChar(50) // WORK_SEEKER, TASK_PROVIDER, ADMIN
+  description String?    @db.Text
+  users       UserRole[]
+
+  @@map("roles")
+}
+
+model UserRole {
+  userId String @map("user_id") @db.Uuid
+  roleId Int    @map("role_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+model UserProfile {
+  id                        String                    @id @default(uuid()) @db.Uuid
+  userId                    String                    @unique @map("user_id") @db.Uuid
+  user                      User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  firstName                 String                    @map("first_name") @db.VarChar(100)
+  lastName                  String                    @map("last_name") @db.VarChar(100)
+  avatarUrl                 String?                   @map("avatar_url") @db.VarChar(500)
+  bio                       String?                   @db.Text
+  universityName            String?                   @map("university_name") @db.VarChar(200)
+  studentIdNumber           String?                   @map("student_id_number") @db.VarChar(100)
+  studentIdDocumentUrl      String?                   @map("student_id_document_url") @db.VarChar(500)
+  isStudentVerified         Boolean                   @default(false) @map("is_student_verified")
+  studentVerificationMethod StudentVerificationMethod @default(NONE) @map("student_verification_method")
+  studentVerificationStatus StudentVerificationStatus @default(UNVERIFIED) @map("student_verification_status")
+  phoneNumber               String?                   @map("phone_number") @db.VarChar(50)
+  major                     String?                   @db.VarChar(150)
+  graduationYear            Int?                      @map("graduation_year")
+  portfolioUrl              String?                   @map("portfolio_url") @db.VarChar(255)
+  hourlyRate                Decimal?                  @map("hourly_rate") @db.Decimal(10, 2)
+  createdAt                 DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([universityName])
+  @@index([studentVerificationStatus])
+  @@map("user_profiles")
+}
+
+model UniversityDomain {
+  id             String   @id @default(uuid()) @db.Uuid
+  domain         String   @unique @db.VarChar(100)
+  universityName String   @map("university_name") @db.VarChar(200)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([domain])
+  @@map("university_domains")
+}
+
+model Skill {
+  id       String      @id @default(uuid()) @db.Uuid
+  name     String      @unique @db.VarChar(100)
+  category String?     @db.VarChar(100)
+  users    UserSkill[]
+  tasks    TaskSkill[]
+
+  @@map("skills")
+}
+
+model UserSkill {
+  userId          String @map("user_id") @db.Uuid
+  skillId         String @map("skill_id") @db.Uuid
+  yearsExperience Int?   @map("years_experience")
+  user            User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill           Skill  @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@id([userId, skillId])
+  @@map("user_skills")
+}
+
+// ------------------------------------------------------------------------------
+// 3. TASK MARKETPLACE
+// ------------------------------------------------------------------------------
+
+model TaskCategory {
+  id          String  @id @default(uuid()) @db.Uuid
+  name        String  @unique @db.VarChar(100)
+  slug        String  @unique @db.VarChar(100)
+  description String? @db.Text
+  iconName    String? @map("icon_name") @db.VarChar(50)
+  isActive    Boolean @default(true) @map("is_active")
+  tasks       Task[]
+
+  @@map("task_categories")
+}
+
+model Task {
+  id                      String           @id @default(uuid()) @db.Uuid
+  providerId              String           @map("provider_id") @db.Uuid
+  provider                User             @relation("TaskProvider", fields: [providerId], references: [id], onDelete: Restrict)
+  categoryId              String           @map("category_id") @db.Uuid
+  category                TaskCategory     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  title                   String           @db.VarChar(200)
+  slug                    String           @unique @db.VarChar(250)
+  description             String           @db.Text
+  deliverablesDescription String?          @map("deliverables_description") @db.Text
+  budget                  Decimal          @db.Decimal(10, 2)
+  taskType                TaskType         @default(REMOTE) @map("task_type")
+  location                String?          @db.VarChar(255)
+  deadline                DateTime         @db.Timestamptz(6)
+  status                  TaskStatus       @default(DRAFT)
+  maxRevisions            Int              @default(3) @map("max_revisions")
+  maxApplicants           Int              @default(25) @map("max_applicants")
+  isFeatured              Boolean          @default(false) @map("is_featured")
+  moderationStatus        ModerationStatus @default(APPROVED) @map("moderation_status")
+  createdAt               DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt               DateTime?        @map("deleted_at") @db.Timestamptz(6)
+
+  // Relationships
+  skills         TaskSkill[]
+  attachments    TaskAttachment[]
+  applications   Application[]
+  assignment     TaskAssignment?
+  escrowHolding  EscrowHolding?
+  dispute        Dispute?
+  journalEntries JournalEntry[]
+  reviews        Review[]
+  conversations  Conversation[]
+  reports        Report[]
+
+  @@index([status, deadline])
+  @@index([providerId])
+  @@index([categoryId])
+  @@index([taskType])
+  @@map("tasks")
+}
+
+model TaskSkill {
+  taskId  String @map("task_id") @db.Uuid
+  skillId String @map("skill_id") @db.Uuid
+  task    Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  skill   Skill  @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, skillId])
+  @@map("task_skills")
+}
+
+model TaskAttachment {
+  id            String   @id @default(uuid()) @db.Uuid
+  taskId        String   @map("task_id") @db.Uuid
+  task          Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  fileName      String   @map("file_name") @db.VarChar(255)
+  fileUrl       String   @map("file_url") @db.VarChar(500)
+  fileSizeBytes BigInt   @map("file_size_bytes")
+  mimeType      String   @map("mime_type") @db.VarChar(100)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([taskId])
+  @@map("task_attachments")
+}
+
+// ------------------------------------------------------------------------------
+// 4. APPLICATIONS, ASSIGNMENTS & DELIVERABLES
+// ------------------------------------------------------------------------------
+
+model Application {
+  id            String            @id @default(uuid()) @db.Uuid
+  taskId        String            @map("task_id") @db.Uuid
+  task          Task              @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  seekerId      String            @map("seeker_id") @db.Uuid
+  seeker        User              @relation("SeekerApplications", fields: [seekerId], references: [id], onDelete: Restrict)
+  coverNote     String?           @map("cover_note") @db.Text
+  proposedRate  Decimal?          @map("proposed_rate") @db.Decimal(10, 2)
+  estimatedDays Int?              @map("estimated_days")
+  status        ApplicationStatus @default(PENDING)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  assignment TaskAssignment?
+
+  @@unique([taskId, seekerId])
+  @@index([seekerId])
+  @@index([status])
+  @@map("applications")
+}
+
+model TaskAssignment {
+  id            String           @id @default(uuid()) @db.Uuid
+  taskId        String           @unique @map("task_id") @db.Uuid
+  task          Task             @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  applicationId String           @unique @map("application_id") @db.Uuid
+  application   Application      @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  seekerId      String           @map("seeker_id") @db.Uuid
+  seeker        User             @relation("SeekerAssignments", fields: [seekerId], references: [id], onDelete: Restrict)
+  agreedAmount  Decimal          @map("agreed_amount") @db.Decimal(10, 2)
+  assignedAt    DateTime         @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  dueDate       DateTime         @map("due_date") @db.Timestamptz(6)
+  completedAt   DateTime?        @map("completed_at") @db.Timestamptz(6)
+  status        AssignmentStatus @default(ACTIVE)
+
+  submissions WorkSubmission[]
+
+  @@index([seekerId, status])
+  @@map("task_assignments")
+}
+
+model WorkSubmission {
+  id              String           @id @default(uuid()) @db.Uuid
+  assignmentId    String           @map("assignment_id") @db.Uuid
+  assignment      TaskAssignment   @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  revisionNumber  Int              @default(1) @map("revision_number")
+  submissionNotes String           @map("submission_notes") @db.Text
+  externalLinks   Json?            @map("external_links")
+  status          SubmissionStatus @default(SUBMITTED)
+  feedbackNotes   String?          @map("feedback_notes") @db.Text
+  submittedAt     DateTime         @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  reviewedAt      DateTime?        @map("reviewed_at") @db.Timestamptz(6)
+
+  attachments SubmissionAttachment[]
+
+  @@index([assignmentId, revisionNumber])
+  @@map("work_submissions")
+}
+
+model SubmissionAttachment {
+  id            String         @id @default(uuid()) @db.Uuid
+  submissionId  String         @map("submission_id") @db.Uuid
+  submission    WorkSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  fileName      String         @map("file_name") @db.VarChar(255)
+  fileUrl       String         @map("file_url") @db.VarChar(500)
+  fileSizeBytes BigInt         @map("file_size_bytes")
+  mimeType      String         @map("mime_type") @db.VarChar(100)
+  uploadedAt    DateTime       @default(now()) @map("uploaded_at") @db.Timestamptz(6)
+
+  @@index([submissionId])
+  @@map("submission_attachments")
+}
+
+// ------------------------------------------------------------------------------
+// 5. DOUBLE-ENTRY FINANCIAL LEDGER & WALLETS
+// ------------------------------------------------------------------------------
+
+model LedgerAccount {
+  id          String      @id @default(uuid()) @db.Uuid
+  accountCode String      @unique @map("account_code") @db.VarChar(50)
+  accountName String      @map("account_name") @db.VarChar(100)
+  type        AccountType
+  userId      String?     @map("user_id") @db.Uuid
+  user        User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  isSystem    Boolean     @default(false) @map("is_system")
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  entries LedgerEntry[]
+
+  @@index([userId])
+  @@map("ledger_accounts")
+}
+
+model JournalEntry {
+  id             String           @id @default(uuid()) @db.Uuid
+  entryNumber    BigInt           @unique @default(autoincrement()) @map("entry_number")
+  eventType      JournalEventType @map("event_type")
+  relatedTaskId  String?          @map("related_task_id") @db.Uuid
+  task           Task?            @relation(fields: [relatedTaskId], references: [id], onDelete: SetNull)
+  idempotencyKey String           @unique @map("idempotency_key") @db.VarChar(255)
+  description    String           @db.VarChar(255)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  lines LedgerEntry[]
+
+  @@index([relatedTaskId])
+  @@index([eventType])
+  @@map("journal_entries")
+}
+
+model LedgerEntry {
+  id             String          @id @default(uuid()) @db.Uuid
+  journalEntryId String          @map("journal_entry_id") @db.Uuid
+  journalEntry   JournalEntry    @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  accountId      String          @map("account_id") @db.Uuid
+  account        LedgerAccount   @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  direction      LedgerDirection
+  amount         Decimal         @db.Decimal(10, 2)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([journalEntryId])
+  @@index([accountId])
+  @@map("ledger_entries")
+}
+
+model Wallet {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @unique @map("user_id") @db.Uuid
+  user             User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  availableBalance Decimal  @default(0.00) @map("available_balance") @db.Decimal(10, 2)
+  pendingBalance   Decimal  @default(0.00) @map("pending_balance") @db.Decimal(10, 2)
+  lifetimeEarnings Decimal  @default(0.00) @map("lifetime_earnings") @db.Decimal(10, 2)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("wallets")
+}
+
+model EscrowHolding {
+  id          String       @id @default(uuid()) @db.Uuid
+  taskId      String       @unique @map("task_id") @db.Uuid
+  task        Task         @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  providerId  String       @map("provider_id") @db.Uuid
+  provider    User         @relation("EscrowProvider", fields: [providerId], references: [id], onDelete: Restrict)
+  seekerId    String?      @map("seeker_id") @db.Uuid
+  seeker      User?        @relation("EscrowSeeker", fields: [seekerId], references: [id], onDelete: Restrict)
+  grossAmount Decimal      @map("gross_amount") @db.Decimal(10, 2)
+  platformFee Decimal      @map("platform_fee") @db.Decimal(10, 2)
+  netAmount   Decimal      @map("net_amount") @db.Decimal(10, 2)
+  status      EscrowStatus @default(RESERVED)
+  reservedAt  DateTime     @default(now()) @map("reserved_at") @db.Timestamptz(6)
+  releasedAt  DateTime?    @map("released_at") @db.Timestamptz(6)
+
+  @@index([status])
+  @@map("escrow_holdings")
+}
+
+model Payout {
+  id                   String       @id @default(uuid()) @db.Uuid
+  userId               String       @map("user_id") @db.Uuid
+  user                 User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  amount               Decimal      @db.Decimal(10, 2)
+  payoutMethod         String       @map("payout_method") @db.VarChar(50)
+  destinationDetails   Json         @map("destination_details")
+  status               PayoutStatus @default(REQUESTED)
+  failureReason        String?      @map("failure_reason") @db.Text
+  transactionReference String?      @map("transaction_reference") @db.VarChar(255)
+  idempotencyKey       String       @unique @map("idempotency_key") @db.VarChar(255)
+  requestedAt          DateTime     @default(now()) @map("requested_at") @db.Timestamptz(6)
+  processedAt          DateTime?    @map("processed_at") @db.Timestamptz(6)
+
+  @@index([userId, status])
+  @@map("payouts")
+}
+
+model PaymentWebhookEvent {
+  id                  String                  @id @default(uuid()) @db.Uuid
+  provider            String                  @db.VarChar(50)
+  eventId             String                  @unique @map("event_id") @db.VarChar(255)
+  eventType           String                  @map("event_type") @db.VarChar(100)
+  payload             Json
+  isSignatureVerified Boolean                 @default(false) @map("is_signature_verified")
+  processedStatus     WebhookProcessingStatus @default(PENDING) @map("processed_status")
+  errorMessage        String?                 @map("error_message") @db.Text
+  createdAt           DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([provider, processedStatus])
+  @@map("payment_webhook_events")
+}
+
+// ------------------------------------------------------------------------------
+// 6. SECURITY & SESSIONS
+// ------------------------------------------------------------------------------
+
+model RefreshToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @map("token_hash") @db.VarChar(255)
+  familyId  String   @map("family_id") @db.Uuid
+  isRevoked Boolean  @default(false) @map("is_revoked")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  ipAddress String?  @map("ip_address") @db.VarChar(45)
+  userAgent String?  @map("user_agent") @db.VarChar(255)
+
+  @@index([userId, isRevoked])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+// ------------------------------------------------------------------------------
+// 7. RATINGS & REVIEWS
+// ------------------------------------------------------------------------------
+
+model Review {
+  id          String    @id @default(uuid()) @db.Uuid
+  taskId      String    @map("task_id") @db.Uuid
+  task        Task      @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  authorId    String    @map("author_id") @db.Uuid
+  author      User      @relation("ReviewsAuthored", fields: [authorId], references: [id], onDelete: Restrict)
+  recipientId String    @map("recipient_id") @db.Uuid
+  recipient   User      @relation("ReviewsReceived", fields: [recipientId], references: [id], onDelete: Restrict)
+  rating      Int // Validation rule: 1 to 5 inclusive
+  comment     String    @db.Text
+  isPublic    Boolean   @default(true) @map("is_public")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  @@unique([taskId, authorId])
+  @@index([recipientId])
+  @@map("reviews")
+}
+
+// ------------------------------------------------------------------------------
+// 8. COMMUNICATIONS & NOTIFICATIONS
+// ------------------------------------------------------------------------------
+
+model Conversation {
+  id               String   @id @default(uuid()) @db.Uuid
+  taskId           String?  @map("task_id") @db.Uuid
+  task             Task?    @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  participantOneId String   @map("participant_one_id") @db.Uuid
+  participantOne   User     @relation("ParticipantOne", fields: [participantOneId], references: [id], onDelete: Restrict)
+  participantTwoId String   @map("participant_two_id") @db.Uuid
+  participantTwo   User     @relation("ParticipantTwo", fields: [participantTwoId], references: [id], onDelete: Restrict)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  messages Message[]
+
+  @@index([participantOneId])
+  @@index([participantTwoId])
+  @@index([taskId])
+  @@map("conversations")
+}
+
+model Message {
+  id             String       @id @default(uuid()) @db.Uuid
+  conversationId String       @map("conversation_id") @db.Uuid
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String       @map("sender_id") @db.Uuid
+  sender         User         @relation("SentMessages", fields: [senderId], references: [id], onDelete: Restrict)
+  messageBody    String       @map("message_body") @db.Text
+  isRead         Boolean      @default(false) @map("is_read")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+  @@map("messages")
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String           @db.VarChar(200)
+  body      String           @db.Text
+  actionUrl String?          @map("action_url") @db.VarChar(255)
+  isRead    Boolean          @default(false) @map("is_read")
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
+}
+
+// ------------------------------------------------------------------------------
+// 9. REPORTS, DISPUTES & AUDIT LOGS
+// ------------------------------------------------------------------------------
+
+model Report {
+  id             String       @id @default(uuid()) @db.Uuid
+  reporterId     String       @map("reporter_id") @db.Uuid
+  reporter       User         @relation("ReportsSubmitted", fields: [reporterId], references: [id], onDelete: Restrict)
+  reportedUserId String?      @map("reported_user_id") @db.Uuid
+  reportedUser   User?        @relation("ReportsReceived", fields: [reportedUserId], references: [id], onDelete: SetNull)
+  reportedTaskId String?      @map("reported_task_id") @db.Uuid
+  reportedTask   Task?        @relation(fields: [reportedTaskId], references: [id], onDelete: SetNull)
+  reason         String       @db.VarChar(255)
+  details        String?      @db.Text
+  status         ReportStatus @default(PENDING)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([status])
+  @@map("reports")
+}
+
+model Dispute {
+  id                String        @id @default(uuid()) @db.Uuid
+  taskId            String        @unique @map("task_id") @db.Uuid
+  task              Task          @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  claimantId        String        @map("claimant_id") @db.Uuid
+  claimant          User          @relation("DisputesClaimed", fields: [claimantId], references: [id], onDelete: Restrict)
+  respondentId      String        @map("respondent_id") @db.Uuid
+  respondent        User          @relation("DisputesResponded", fields: [respondentId], references: [id], onDelete: Restrict)
+  disputeReason     String        @map("dispute_reason") @db.Text
+  evidenceLinks     Json?         @map("evidence_links")
+  status            DisputeStatus @default(OPEN)
+  rulingSummary     String?       @map("ruling_summary") @db.Text
+  resolvedByAdminId String?       @map("resolved_by_admin_id") @db.Uuid
+  resolvedByAdmin   User?         @relation("DisputesResolved", fields: [resolvedByAdminId], references: [id], onDelete: SetNull)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  resolvedAt        DateTime?     @map("resolved_at") @db.Timestamptz(6)
+
+  @@index([status])
+  @@map("disputes")
+}
+
+model AdminAction {
+  id           String   @id @default(uuid()) @db.Uuid
+  adminId      String   @map("admin_id") @db.Uuid
+  admin        User     @relation("AdminActions", fields: [adminId], references: [id], onDelete: Restrict)
+  targetEntity String   @map("target_entity") @db.VarChar(50)
+  targetId     String   @map("target_id") @db.Uuid
+  actionType   String   @map("action_type") @db.VarChar(100)
+  beforeState  Json?    @map("before_state")
+  afterState   Json?    @map("after_state")
+  ipAddress    String?  @map("ip_address") @db.VarChar(45)
+  userAgent    String?  @map("user_agent") @db.VarChar(255)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([adminId, createdAt])
+  @@index([targetEntity, targetId])
+  @@map("admin_actions")
+}
