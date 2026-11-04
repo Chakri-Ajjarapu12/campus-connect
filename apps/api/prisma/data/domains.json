@@ -1,0 +1,20 @@
+[
+  { "domain": "stanford.edu", "universityName": "Stanford University" },
+  { "domain": "berkeley.edu", "universityName": "University of California, Berkeley" },
+  { "domain": "ox.ac.uk", "universityName": "University of Oxford" },
+  { "domain": "cam.ac.uk", "universityName": "University of Cambridge" },
+  { "domain": "mit.edu", "universityName": "Massachusetts Institute of Technology" },
+  { "domain": "harvard.edu", "universityName": "Harvard University" },
+  { "domain": "princeton.edu", "universityName": "Princeton University" },
+  { "domain": "yale.edu", "universityName": "Yale University" },
+  { "domain": "columbia.edu", "universityName": "Columbia University" },
+  { "domain": "cornell.edu", "universityName": "Cornell University" },
+  { "domain": "cmu.edu", "universityName": "Carnegie Mellon University" },
+  { "domain": "ucla.edu", "universityName": "University of California, Los Angeles" },
+  { "domain": "gatech.edu", "universityName": "Georgia Institute of Technology" },
+  { "domain": "umich.edu", "universityName": "University of Michigan" },
+  { "domain": "utexas.edu", "universityName": "University of Texas at Austin" },
+  { "domain": "nyu.edu", "universityName": "New York University" },
+  { "domain": "illinois.edu", "universityName": "University of Illinois Urbana-Champaign" },
+  { "domain": "washington.edu", "universityName": "University of Washington" }
+]

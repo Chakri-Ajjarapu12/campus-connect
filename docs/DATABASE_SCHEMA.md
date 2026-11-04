@@ -271,3 +271,54 @@ npm run prisma:seed
    ```
 2. **Point-In-Time Recovery (PITR):** Enable PostgreSQL Write-Ahead Logging (`wal_level = replica`) and archive WAL segments to durable object storage.
 3. **Database Reset Safeguards:** Never execute `prisma migrate reset` or `prisma db push --force-reset` on staging or production environments. All structural database changes must occur via versioned migration files in `apps/api/prisma/migrations/`.
+
+---
+
+## 8. Database Constraints & CHECK Invariants (Prompt 5)
+
+Applied via migration `20261104010000_add_database_check_constraints`:
+
+1. **Review Rating Range:** `rating >= 1 AND rating <= 5` on table `reviews`.
+2. **Wallet Balances Non-Negative:** `available_balance >= 0.00`, `pending_balance >= 0.00`, and `lifetime_earnings >= 0.00` on table `wallets`.
+3. **Task Budget & Parameters:** `budget > 0.00`, `max_revisions >= 0`, and `max_applicants > 0` on table `tasks`.
+4. **Application & Assignment Amounts:** `proposed_rate > 0.00`, `estimated_days > 0` on table `applications`; `agreed_amount > 0.00` on table `task_assignments`.
+5. **Work Submissions:** `revision_number >= 1` on table `work_submissions`.
+6. **Financial Ledger & Escrow:** `amount > 0.00` on table `ledger_entries`; `gross_amount >= 0.00`, `platform_fee >= 0.00`, `net_amount >= 0.00` on table `escrow_holdings`; `amount > 0.00` on table `payouts`.
+
+---
+
+## 9. Database Seeding, Taxonomy Data & Development Test Environment (Prompt 5)
+
+CampusConnect organizes seeding into two distinct tiers executed via [`apps/api/prisma/seed.ts`](file:///c:/Users/chakri/OneDrive/Desktop/Campus%20Connect/apps/api/prisma/seed.ts):
+
+### Tier 1: Baseline Taxonomy (Safe for All Environments)
+
+- **Roles:** `WORK_SEEKER`, `TASK_PROVIDER`, `ADMIN`.
+- **Chart of Accounts:** 5 core accounts (`ASSET_CASH_HOLDING`, `LIABILITY_PROVIDER_RESERVED`, `LIABILITY_SEEKER_AVAILABLE`, `LIABILITY_PAYOUT_CLEARING`, `REVENUE_PLATFORM_FEES`).
+- **Categories:** 24 curated categories in `apps/api/prisma/data/categories.json`.
+- **Standardized Skills:** 49 unique skills across Technical, Design, Communication, and Business/Operations in `apps/api/prisma/data/skills.json`.
+- **Institutional Domains:** 18 normalized academic email domains in `apps/api/prisma/data/domains.json` (e.g. `stanford.edu`, `berkeley.edu`, `ox.ac.uk`).
+
+### Tier 2: Development Fixtures (Development & Testing ONLY)
+
+- **9 Fictional Personas:**
+  - 1 Platform Administrator: `admin.fixture@example.com`
+  - 3 Task Providers: `provider.marcus@example.com` (Faculty), `provider.elena@example.com` (GSC President), `provider.david@example.com` (Economics)
+  - 5 Work Seekers: `seeker.alex@example.com` (CS), `seeker.maya@example.com` (Bioengineering), `seeker.jordan@example.com` (Design), `seeker.liam@example.com` (English), `seeker.chloe@example.com` (Economics)
+- **10 Realistic Lifecycle Tasks:**
+  - `DRAFT`: Usability testing
+  - `OPEN`: Algorithm tutoring (2 proposals)
+  - `OPEN`: CRISPR literature search (1 shortlisted)
+  - `ASSIGNED`: Hackathon poster design
+  - `IN_PROGRESS`: Campus energy audit data entry
+  - `UNDER_REVIEW`: Next.js event landing page (submission attached)
+  - `REVISION_REQUESTED`: Survey statistical analysis (feedback attached)
+  - `PAYMENT_PENDING`: Constitution proofreading (deliverable approved)
+  - `COMPLETED`: Faculty research dataset cleaning (mutual reviews sealed)
+  - `CANCELLED`: Outdated orientation flyer distribution
+
+### Production Safety Safeguards
+
+- If `NODE_ENV === 'production'`, development fixture seeding is strictly refused and throws an immediate fatal error.
+- All development passwords use deterministic salted scrypt hashing (`hashDevPassword`). No plaintext passwords exist.
+- All seeding operations use deterministic keys and Prisma `upsert` so repeated executions are 100% idempotent.

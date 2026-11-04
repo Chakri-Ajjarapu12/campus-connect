@@ -1,0 +1,146 @@
+[
+  {
+    "name": "Academic Tutoring",
+    "slug": "academic-tutoring",
+    "description": "Subject tutoring, study group facilitation, exam preparation, and academic coursework assistance.",
+    "iconName": "GraduationCap"
+  },
+  {
+    "name": "Web Development",
+    "slug": "web-development",
+    "description": "Frontend, backend, and full-stack web applications, landing pages, and API integrations.",
+    "iconName": "Globe"
+  },
+  {
+    "name": "Mobile App Development",
+    "slug": "mobile-app-development",
+    "description": "iOS, Android, and cross-platform mobile application development and prototyping.",
+    "iconName": "Smartphone"
+  },
+  {
+    "name": "Graphic Design",
+    "slug": "graphic-design",
+    "description": "Posters, club flyers, social graphics, logos, infographics, and marketing visual assets.",
+    "iconName": "Palette"
+  },
+  {
+    "name": "UI/UX Design",
+    "slug": "ui-ux-design",
+    "description": "User experience research, wireframing, interactive prototyping, and Figma design systems.",
+    "iconName": "Layout"
+  },
+  {
+    "name": "Writing & Editing",
+    "slug": "writing-and-editing",
+    "description": "Essay drafting support, blog articles, creative writing, grant copy, and technical documentation.",
+    "iconName": "PenTool"
+  },
+  {
+    "name": "Research Assistance",
+    "slug": "research-assistance",
+    "description": "Academic literature reviews, laboratory support, survey administration, and study participant screening.",
+    "iconName": "BookOpen"
+  },
+  {
+    "name": "Data Entry",
+    "slug": "data-entry",
+    "description": "Database transcription, spreadsheet entry, catalog updates, and structured record indexing.",
+    "iconName": "FileSpreadsheet"
+  },
+  {
+    "name": "Data Analysis",
+    "slug": "data-analysis",
+    "description": "Statistical modeling, Python/R data processing, SQL reporting, and chart dashboards.",
+    "iconName": "BarChart3"
+  },
+  {
+    "name": "Video Editing",
+    "slug": "video-editing",
+    "description": "Promotional clip cutting, lecture video processing, YouTube content, and event reels.",
+    "iconName": "Video"
+  },
+  {
+    "name": "Photography",
+    "slug": "photography",
+    "description": "Campus portraits, event photography, product imagery, and visual editing.",
+    "iconName": "Camera"
+  },
+  {
+    "name": "Social Media Management",
+    "slug": "social-media-management",
+    "description": "Student club account curation, campaign scheduling, Instagram/LinkedIn engagement.",
+    "iconName": "Share2"
+  },
+  {
+    "name": "Digital Marketing",
+    "slug": "digital-marketing",
+    "description": "Campus ambassador outreach, email newsletter campaigns, and SEO optimization.",
+    "iconName": "TrendingUp"
+  },
+  {
+    "name": "Translation",
+    "slug": "translation",
+    "description": "Accurate multilingual translation across English, Spanish, Mandarin, French, and other languages.",
+    "iconName": "Languages"
+  },
+  {
+    "name": "Proofreading",
+    "slug": "proofreading",
+    "description": "Spelling, grammar, citation formatting (APA/MLA/Chicago), and academic manuscript proofing.",
+    "iconName": "CheckCircle2"
+  },
+  {
+    "name": "Presentation Design",
+    "slug": "presentation-design",
+    "description": "Slide deck creation, pitch decks, conference presentations, and Keynote/PowerPoint styling.",
+    "iconName": "Presentation"
+  },
+  {
+    "name": "Programming & Scripting",
+    "slug": "programming-and-scripting",
+    "description": "Automation scripts, data scraping, bash utilities, algorithms, and homework debugging support.",
+    "iconName": "Code"
+  },
+  {
+    "name": "AI & Machine Learning",
+    "slug": "ai-and-machine-learning",
+    "description": "Model fine-tuning, prompt engineering, dataset labeling, computer vision, and NLP experiments.",
+    "iconName": "Cpu"
+  },
+  {
+    "name": "Event Assistance",
+    "slug": "event-assistance",
+    "description": "Campus conference logistics, check-in desk coordination, stage setup, and ushering.",
+    "iconName": "Calendar"
+  },
+  {
+    "name": "Campus Errands",
+    "slug": "campus-errands",
+    "description": "Library book retrieval, campus package delivery, equipment moves, and localized errands.",
+    "iconName": "PackageCheck"
+  },
+  {
+    "name": "Administrative Assistance",
+    "slug": "administrative-assistance",
+    "description": "Department filing, scheduling, email correspondence, and organizational task coordination.",
+    "iconName": "ClipboardList"
+  },
+  {
+    "name": "Content Creation",
+    "slug": "content-creation",
+    "description": "Podcast audio editing, newsletter writing, voiceover work, and creative media publishing.",
+    "iconName": "Mic"
+  },
+  {
+    "name": "Illustration",
+    "slug": "illustration",
+    "description": "Digital illustration, character design, book figures, mascot design, and custom artwork.",
+    "iconName": "Feather"
+  },
+  {
+    "name": "Resume & Career Assistance",
+    "slug": "resume-and-career-assistance",
+    "description": "Resume review, LinkedIn profile optimization, cover letter tailoring, and mock interviews.",
+    "iconName": "Briefcase"
+  }
+]
