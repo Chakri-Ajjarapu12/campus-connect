@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterAll } from 'vitest';
 import net from 'net';
 import fs from 'fs';
 import path from 'path';
@@ -459,6 +459,48 @@ describe('Complete Backend and Database Integration Suite (Prompt 7)', () => {
         statusCode: 503,
         code: 'DATABASE_UNAVAILABLE',
       });
+    });
+
+    afterAll(async () => {
+      try {
+        if (payoutId) {
+          await prisma.payout.deleteMany({ where: { id: payoutId } });
+        }
+        if (taskId) {
+          const journals = await prisma.journalEntry.findMany({
+            where: { relatedTaskId: taskId },
+            select: { id: true },
+          });
+          const journalIds = journals.map((j) => j.id);
+          if (journalIds.length > 0) {
+            await prisma.ledgerEntry.deleteMany({ where: { journalEntryId: { in: journalIds } } });
+            await prisma.journalEntry.deleteMany({ where: { id: { in: journalIds } } });
+          }
+          await prisma.escrowHolding.deleteMany({ where: { taskId } });
+          if (assignmentId) {
+            await prisma.submissionAttachment.deleteMany({
+              where: { submission: { assignmentId } },
+            });
+            await prisma.workSubmission.deleteMany({ where: { assignmentId } });
+            await prisma.taskAssignment.deleteMany({ where: { id: assignmentId } });
+          }
+          await prisma.application.deleteMany({ where: { taskId } });
+          await prisma.taskSkill.deleteMany({ where: { taskId } });
+          await prisma.taskAttachment.deleteMany({ where: { taskId } });
+          await prisma.task.deleteMany({ where: { id: taskId } });
+        }
+        const testUserIds = [providerId, seekerId].filter(Boolean);
+        if (testUserIds.length > 0) {
+          await prisma.refreshToken.deleteMany({ where: { userId: { in: testUserIds } } });
+          await prisma.wallet.deleteMany({ where: { userId: { in: testUserIds } } });
+          await prisma.userSkill.deleteMany({ where: { userId: { in: testUserIds } } });
+          await prisma.userProfile.deleteMany({ where: { userId: { in: testUserIds } } });
+          await prisma.userRole.deleteMany({ where: { userId: { in: testUserIds } } });
+          await prisma.user.deleteMany({ where: { id: { in: testUserIds } } });
+        }
+      } catch {
+        // Cleanup error intentionally suppressed to preserve test reporting
+      }
     });
   });
 });
